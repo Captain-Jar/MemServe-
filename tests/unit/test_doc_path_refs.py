@@ -1,9 +1,17 @@
 """文档路径引用校验：引用的文件/目录必须真实存在。
 
-扫描 CLAUDE.md 与 docs/rules/*.md 中出现的所有 docs/... 与 memserve/... 路径引用，
-断言对应路径存在，不存在则测试失败。
-目的：把路径笔误拦在测试阶段（如 api-rules.md vs api_rules.md，同类错误已发生两次），
-不依赖人工检查。
+扫描范围：CLAUDE.md、docs/rules 与 docs/02-design 下的 Markdown、
+docs/04-api 下的 YAML、memserve 与 tests 下的全部 Python 源码，
+提取其中所有 docs/... 与 memserve/... 路径引用，断言对应路径存在，不存在则测试失败。
+目的：把路径笔误与文档移动后的失效引用拦在测试阶段
+（如 api-rules.md vs api_rules.md，同类错误已发生两次；
+2026-12-04 需求三件套移入 docs/02-design 并统一 00- 前缀），不依赖人工检查。
+
+两类豁免：
+1. 含通配符（*）的引用是 glob 模式而非具体路径，跳过；
+2. PLANNED_PATHS 白名单：设计文档定义、尚未实施的目标结构
+   （见 docs/02-design/01-功能模块梳理.md §7、docs/02-design/02-整体架构设计.md §3/§4），
+   实施落地后必须从白名单移除，由 test_planned_paths_not_yet_exist 反向断言强制。
 
 书写约定：路径引用请用反引号包裹或与上下文以空格分隔，
 避免路径后紧跟中文被并入匹配（匹配以空白/引号/括号/常见标点终止）。
@@ -19,17 +27,36 @@ _PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_/])((?:docs|memserve)/[^\s`'\"()（）<>{}|,，。；;：:]+)"
 )
 
+# 计划中路径：设计文档定义的目标结构，尚未实施（2026-12-04 经确认采用白名单豁免）。
+# 实施落地后必须移除对应条目，否则 test_planned_paths_not_yet_exist 失败。
+PLANNED_PATHS = {
+    "docs/eval",          # REQ-027 标注集与用例集，实施阶段产出
+    "memserve/adapters",  # 接入层（M01/M02）
+    "memserve/ingest",    # 写入侧（M03/M04/M06）
+    "memserve/llm",       # 模型网关（M05）
+    "memserve/memory",    # 记忆域（M07~M11/M14）
+    "memserve/retrieval", # 读取侧（M12/M13）
+    "memserve/eval",      # 离线工具链（M18）
+}
+
 
 def _iter_source_files():
     yield REPO_ROOT / "CLAUDE.md"
     yield from sorted((REPO_ROOT / "docs" / "rules").glob("*.md"))
+    yield from sorted((REPO_ROOT / "docs" / "02-design").glob("*.md"))
+    yield from sorted((REPO_ROOT / "docs" / "04-api").glob("*.yaml"))
+    yield from sorted((REPO_ROOT / "memserve").rglob("*.py"))
+    yield from sorted((REPO_ROOT / "tests").rglob("*.py"))
 
 
 def _extract_refs(text):
     refs = set()
     for match in _PATH_RE.finditer(text):
         # 去掉英文句尾标点（如 "migrations.py." 的尾点）
-        refs.add(match.group(1).rstrip(".,;:"))
+        ref = match.group(1).rstrip(".,;:")
+        if "*" in ref:
+            continue  # glob 模式（如 docs/rules/*.md）不是具体路径引用
+        refs.add(ref)
     return refs
 
 
@@ -38,6 +65,16 @@ def test_doc_path_refs_exist():
     for source in _iter_source_files():
         text = source.read_text(encoding="utf-8")
         for ref in sorted(_extract_refs(text)):
+            if ref.rstrip("/") in PLANNED_PATHS:
+                continue
             if not (REPO_ROOT / ref).exists():
                 missing.append(f"{source.relative_to(REPO_ROOT)} -> {ref}")
     assert not missing, "文档引用的路径不存在:\n" + "\n".join(missing)
+
+
+def test_planned_paths_not_yet_exist():
+    """反向断言：白名单中的路径若已存在，说明实施已落地，必须从 PLANNED_PATHS 移除。"""
+    already = sorted(p for p in PLANNED_PATHS if (REPO_ROOT / p).exists())
+    assert not already, (
+        "以下计划中路径已存在，请从 PLANNED_PATHS 白名单移除:\n" + "\n".join(already)
+    )

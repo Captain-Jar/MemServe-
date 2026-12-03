@@ -1,7 +1,7 @@
 # MemServe API 契约真相源（设计期）。
 # 规则依据: docs/rules/api_rules.md §6（项目特异性约束优先）；§6.11 锁定 OpenAPI 3.1.0。
 # 实施期从 FastAPI 导出 OpenAPI 后与本文件做一致性比对，禁止只改其一。
-# 字段字典依据: docs/02-design/03-数据库设计.md（冻结）；行为依据: docs/需求文档.md v1.6（冻结）。
+# 字段字典依据: docs/02-design/03-数据库设计.md（冻结）；行为依据: docs/02-design/00-需求文档.md v1.6（冻结）。
 # 说明文档与三端映射/AC 覆盖: docs/02-design/04-API接口设计.md。
 openapi: 3.1.0
 info:

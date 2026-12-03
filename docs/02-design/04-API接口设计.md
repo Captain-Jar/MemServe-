@@ -3,7 +3,7 @@
 | 项 | 内容 |
 |---|---|
 | 阶段 | 项目设计第四阶段：接口契约设计（不写实现代码） |
-| 依据 | docs/需求文档.md v1.6（冻结）REQ-001/002/005~019/023/024/026；docs/02-design/01-功能模块梳理.md §3；02-整体架构设计.md（FastAPI / MCP 双传输 / 三端对等）；03-数据库设计.md（冻结字段字典）；docs/rules/api_rules.md（§6 项目特异性约束优先，§6.11 锁定 OpenAPI 3.1.0）；prototype/（7 页面） |
+| 依据 | docs/02-design/00-需求文档.md v1.6（冻结）REQ-001/002/005~019/023/024/026；docs/02-design/01-功能模块梳理.md §3；02-整体架构设计.md（FastAPI / MCP 双传输 / 三端对等）；03-数据库设计.md（冻结字段字典）；docs/rules/api_rules.md（§6 项目特异性约束优先，§6.11 锁定 OpenAPI 3.1.0）；prototype/（7 页面） |
 | 契约真相源 | `docs/04-api/openapi.yaml`（OpenAPI 3.1.0，JSON Schema 2020-12）；本文为说明与映射，契约细节以 yaml 为准；实施期 FastAPI 导出与 yaml 一致性比对，禁止只改其一 |
 | 硬约束 | 时间一律 integer（Unix 毫秒 UTC）；业务 ID 一律 ULID（26 字符）；成功 `{data, request_id}` / 失败 `{error:{code,message,retryable}, request_id}`；权限按 `/admin/*` 与 `/v1/*` 前缀划分；三端业务字段对等；可空用 `type: [<type>, "null"]`，禁 nullable / 布尔 exclusive* / 单数 example |
 | 状态 | **审核通过**（2026-12-04）：D-A 系列 10 项设计决定全部同意，D-A6/D-A11/D-A12 按审核意见锐化；Q-A1/Q-A2 裁决见 §5.2 |
