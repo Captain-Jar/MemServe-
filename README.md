@@ -29,9 +29,19 @@
 
    理由：不配置时 WSL2 默认按宿主机 50%（约 7.8 GB）分配内存，在 15.7 GB 开发机上等于必然 OOM。修改后需 `wsl --shutdown` 再启动 Docker Desktop 才生效。
 
-2. **uv**（已装 0.13.0）：裸机开发环境 `uv venv` + `uv sync`（依赖以 `pyproject.toml` 为唯一声明，MS1 产出）。
-3. **Docker Desktop 按需启停**：技术验证/部署时启动（首次可能有向导）；用完 `wsl --shutdown` 释放内存。
-4. **裸机内存看门狗（必须）**：裸机没有容器 OOM 保护，开发期服务经看门狗启动：
+2. **uv**（已装 0.13.0）：裸机开发环境 `uv venv` + `uv sync --extra dev`（依赖以 `pyproject.toml` 为唯一声明，`uv.lock` 入库锁定）。
+3. **PyPI 国内索引（优化项，已配置）**：PyPI 官方实测 986ms 能通但慢，阿里云 109ms、清华 TUNA 136ms。索引配置在 `pyproject.toml` 的 `[[tool.uv.index]]`（阿里云，default）——比在 Dockerfile 里塞 `-i` 干净，且不影响锁文件 hash。裸机 uv 与镜像内 uv 均自动读取；部署者若用 pip，可 `pip install -i https://mirrors.aliyun.com/pypi/simple/ .[server]`。
+4. **Docker 镜像加速器（必需项，中国大陆网络）**：直连 registry-1.docker.io 实测 12 秒超时基本不可用；`docker.m.daocloud.io` 实测 89ms 可用（HTTP 401 属正常鉴权要求）。配置方法：**Docker Desktop → Settings → Docker Engine**，加入（或替换既有未实测条目）后 **Apply & Restart**：
+
+   ```json
+   {
+     "registry-mirrors": ["https://docker.m.daocloud.io"]
+   }
+   ```
+
+   **build 前提醒**：`docker compose build` 前先 `docker images` 确认 python:3.13-slim 仍在本地（本机已有 178 MB，正常无需拉取）；若被清理，需靠加速器拉取。
+5. **Docker Desktop 按需启停**：技术验证/部署时启动（首次可能有向导）；用完 `wsl --shutdown` 释放内存。
+6. **裸机内存看门狗（必须）**：裸机没有容器 OOM 保护，开发期服务经看门狗启动：
 
    ```bash
    python scripts/dev_watchdog.py -- memserve serve
@@ -64,9 +74,11 @@
 ## 裸机部署形态（可选交付）
 
 ```bash
-pip install .          # server 全量依赖
+pip install .[server]  # server 全量依赖（国内可加 -i https://mirrors.aliyun.com/pypi/simple/）
 memserve serve         # 单命令启动：先回收 running 任务，后开始监听
 ```
+
+日常开发（裸机档）：`uv venv` → `uv sync --extra dev` → `python scripts/dev_watchdog.py -- memserve serve`。
 
 `memserve mcp-stdio` 由 MCP 客户端拉起（薄代理，要求主服务已在运行，否则明确报错退出）。OS 级服务注册（Windows NSSM/WinSW、Linux systemd）仅文档级可选。
 

@@ -1,0 +1,18 @@
+# 构建上下文排除（防膨胀与敏感信息误入镜像）
+.git
+.venv
+data
+docs
+tests
+scripts
+**/__pycache__
+*.pyc
+.pytest_cache
+.coverage
+htmlcov
+*.egg-info
+dist
+build
+.claude
+# 部署配置含 Key，只经 bind mount 只读挂载，绝不烘焙进镜像
+memserve.toml

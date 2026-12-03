@@ -1,0 +1,24 @@
+# MemServe 单服务 compose（02-整体架构设计.md §5 D9）：技术验证与部署形态。
+# 日常开发在裸机（uv venv + scripts/dev_watchdog.py），本文件不是日常开发入口。
+# 不引入任何依赖服务（AC-016-1）；容器内单进程单 worker（D2）。
+services:
+  memserve:
+    build: .
+    image: memserve:dev
+    container_name: memserve
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./memserve:/app/memserve               # 源码 bind mount
+      - ./console:/app/console                 # 前端 bind mount
+      - ./memserve.toml:/app/memserve.toml:ro  # 配置 bind mount（只读）
+      - memserve_data:/app/data                # 数据必须 named volume：Windows bind mount 跨文件系统，SQLite 小 IO 变慢且 WAL 可能异常（D9）
+    mem_limit: 2g
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+    restart: unless-stopped
+
+volumes:
+  memserve_data:

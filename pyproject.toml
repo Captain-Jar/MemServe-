@@ -1,0 +1,47 @@
+# MemServe 包元数据与依赖（02-整体架构设计.md §4：server 全量 / sdk 轻量两个 extras）
+# 依赖唯一声明处：裸机（uv sync）与容器（uv pip install）装同一套，uv.lock 入库锁定（D9 纪律）
+[project]
+name = "memserve"
+version = "0.1.0"
+description = "MemServe：可治理的长期记忆服务（MCP / HTTP / Python SDK 三端对等）"
+readme = "README.md"
+requires-python = ">=3.11"
+# 轻量基座 = SDK 依赖（adapters/sdk.py 仅依赖 httpx，客户端独立可用）
+dependencies = [
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+# server 全量（7 个必装包，均有 manylinux wheel；pydantic 为 config/参数校验直接依赖，显式声明）
+server = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "mcp>=1.2",
+    "openai>=1.40",
+    "numpy>=2.1",
+    "pydantic>=2.7",
+    "tiktoken>=0.8",
+]
+# 开发/测试（含 server 全量；时间推进走 M16 时钟注入，不用 freezegun）
+dev = [
+    "memserve[server]",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5",
+]
+
+[project.scripts]
+memserve = "memserve.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["memserve"]
+
+# uv 索引（2026-12-04 裁决：PyPI 官方实测 986ms，阿里云 109ms / 清华 TUNA 136ms）
+# 用 pyproject 配置比在 Dockerfile 里塞 -i 干净，且不影响锁文件 hash
+[[tool.uv.index]]
+url = "https://mirrors.aliyun.com/pypi/simple/"
+default = true

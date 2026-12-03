@@ -1,0 +1,111 @@
+# MemServe 配置模板 —— 复制为 memserve.toml 后修改（memserve.toml 已 gitignore，含 Key 不入库）。
+# 33 项业务配置逐项对应需求文档第 7 节编号（注释 #n），默认值一律引用需求，不重新定义（AC-016-2）。
+# 内部开关不计入 33 项（01 Q2 / 03 §10.3 口径）。一般配置修改经重启生效（D8）；
+# 测试注入面（时钟/mock/降级/关键词通道）仅测试模式开启时存在，生产默认关闭。
+# 敏感项（api_key / keys[].key）支持环境变量覆盖（覆盖机制 T1.3 config.py 实现）。
+
+[server]                        # 引擎层部署项（不计入 33 项）
+host = "127.0.0.1"              # 容器/compose 场景经 CLI --host 0.0.0.0 覆盖
+port = 8000
+data_dir = "data"               # SQLite 主文件 + WAL/SHM + 日志；容器内为 named volume 挂载点 /app/data（D9）
+
+[llm]                           # M05 生成模型：OpenAI 兼容协议单接入面（D5），供应商任选
+base_url = "https://api.deepseek.com/v1"    # 示例：DeepSeek/通义/智谱/Kimi 等兼容端点
+api_key = ""                    # 建议环境变量覆盖 MEMSERVE_LLM_API_KEY
+model = "deepseek-chat"
+timeout_seconds = 30            # 引擎层设计值（写入链预算 02 §2.5，压测校准）
+
+[embedding]                     # M05 向量化：默认外部 API（D4，Q1 二次裁决选 B）
+provider = "external"           # external | local（local 为可选 provider，需 sentence-transformers + CPU torch）
+base_url = "https://api.siliconflow.cn/v1"  # 示例：OpenAI 兼容 embedding 端点
+api_key = ""                    # 建议环境变量覆盖 MEMSERVE_EMBEDDING_API_KEY
+model = "BAAI/bge-small-zh-v1.5"
+dim = 512                       # 必须与模型一致；切换 provider（任一方向）须离线全量重建向量（D4）
+
+[tokenizer]                     # REQ-011：与所选生成模型匹配，同一部署内一致
+provider = "tiktoken"           # tiktoken（OpenAI 系）| transformers（其余，AutoTokenizer）
+name = "cl100k_base"            # tiktoken 编码名，或 transformers 的 HF 模型名
+
+[namespaces]                    # REQ-018：部署声明；本版不提供运行时创建/删除
+declared = ["default"]
+
+[[keys]]                        # REQ-017 两级权限：管理员 Key（不绑定 namespace，可操作已声明 namespace）
+key = ""                        # 建议环境变量覆盖（T1.3 定义机制）；启动校验非空
+role = "admin"
+
+[[keys]]                        # 调用方 Key（必须绑定 namespace，REQ-018；省略 namespace 取绑定值，不一致 403）
+key = ""
+role = "caller"
+namespace = "default"
+
+# ---------- 33 项业务配置（需求第 7 节） ----------
+
+[ingest]                        # M03 受理与幂等
+accept_timeout_ms = 500         # #1 add 受理响应时限
+searchable_timeout_seconds = 30 # #2 提取完成可检索时限（集成验证口径，M06 编排 / M18 验证）
+messages_max = 100              # #3 add messages 数量上限
+content_hash_window_hours = 24  # #27 幂等去重窗口（content_hash）
+idempotency_retention_days = 7  # #30 idempotency_key 保留期
+
+[extract]                       # M06 提取流水线
+importance_threshold = 0.4      # #4 重要性写入阈值
+auto_tags_max = 5               # #21 单条记忆自动标签数上限
+
+[queue]                         # M04 任务队列与调度
+retry_base_seconds = 2          # #6 重试退避基数
+retry_multiplier = 2            # #6 重试退避倍率（next_retry_at = 失败时刻 + 2s×2^n）
+retry_max = 5                   # #7 重试次数上限（超限置 failed）
+failed_retention_days = 7       # #8 failed 任务原始消息保留期
+extracted_retention_days = 90   # #28 extracted 任务原文保留期
+lease_seconds = 300             # #29 running 租约时长（5 分钟）
+
+[router]                        # M07 写入路由
+merge_threshold = 0.85          # #5 相似合并阈值
+candidate_top_n = 20            # #31 合并/裁决候选集 top-N
+conflict_threshold = 0.6        # #32 矛盾检查阈值
+
+[scoring]                       # M11 打分与衰减
+project_half_life_days = 90     # #9 project_context 半衰期
+conclusion_half_life_days = 14  # #10 conversation_conclusion 半衰期
+w1 = 0.5                        # #11 检索权重：语义相似
+w2 = 0.3                        # #11 检索权重：重要性
+w3 = 0.2                        # #11 检索权重：新鲜度（权重和 = 1，启动校验）
+
+[cleanup]                       # M14 清理与保留
+archive_threshold = 0.15        # #12 低分归档阈值（importance×新鲜度；preference_identity 豁免）
+archived_retention_days = 30    # #13 archived 保留期（期满物理删除）
+deleted_retention_days = 7      # #14 deleted 保留期（期满物理删除）
+interval_hours = 24             # #15 清理任务周期
+capacity_max = 10000            # #16 单 namespace active 容量上限（淘汰按遗忘分升序，R1）
+
+[search]                        # M12 检索服务
+top_k_default = 10              # #17 search 默认 top_k
+top_k_min = 1                   # #17 合法范围下限
+top_k_max = 50                  # #17 合法范围上限
+core_token_budget = 2000        # #18 get_core token 预算（实例 tokenizer 计数）
+core_importance_threshold = 0.7 # #19 get_core 项目背景入选阈值
+
+[console]                       # M13/M15 控制台
+page_size = 20                  # #20 控制台分页（条/页）
+
+[auth]                          # M02 鉴权与隔离
+user_id_max_length = 128        # #22 user_id 长度上限（字符）
+
+[eval]                          # M18 评测参数（离线工具链消费）
+scale_active = 10000            # #23 规模假设：active 总量
+scale_qps = 5                   # #23 规模假设：并发
+search_p95_reference_ms = 500   # #23 search P95 参考值（不作门禁）
+cases_min = 50                  # #24 评测用例集规模下限
+cases_per_scenario_min = 10     # #24 每类场景用例下限
+manual_check_ratio_min = 0.10   # #25 人工抽查比例下限
+judge_agreement_min = 0.80      # #25 judge 一致率门槛
+forget_accuracy_min = 0.90      # #26 C 组遗忘场景准确率门槛
+
+[test]                          # M16 测试模式
+time_injection = false          # #33 时间源注入开关（默认关；启用后以可控虚拟时钟替代系统时间）
+
+[internal]                      # 内部开关（不计入 33 项；仅配置面，不暴露给业务接口/三端参数）
+keyword_channel = true          # M12 关键词通道（评测 B 组置关，Q2）
+mock = false                    # M05 mock 注入（测试模式；记录调用次数与毫秒时间戳）
+degrade = false                 # M12 降级触发（AC-012；恢复后下一请求 degraded=false）
+worker_concurrency = 2          # M06/M04 worker 并发数（AC-025 前提 ≥2）

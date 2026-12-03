@@ -38,16 +38,8 @@ _ROOT_FILE_RE = re.compile(
 # 计划中路径：设计文档定义的目标结构，尚未实施（2026-12-04 经确认采用白名单豁免）。
 # 实施落地后必须移除对应条目，否则 test_planned_paths_not_yet_exist 失败。
 PLANNED_PATHS = {
-    "docs/eval",          # REQ-027 标注集与用例集，实施阶段产出
-    "memserve/adapters",  # 接入层（M01/M02）
-    "memserve/ingest",    # 写入侧（M03/M04/M06）
-    "memserve/llm",       # 模型网关（M05）
-    "memserve/memory",    # 记忆域（M07~M11/M14）
-    "memserve/retrieval", # 读取侧（M12/M13）
-    "memserve/eval",      # 离线工具链（M18）
-    "Dockerfile",         # 统一镜像（02 §5 D9），骨架阶段创建
-    "docker-compose.yml", # 单服务 compose：挂载策略 + 内存限制（02 §5 D9），骨架阶段创建
-    ".dockerignore",      # 构建上下文排除（02 §5 D9），骨架阶段创建
+    "docs/eval",          # REQ-027 标注集与用例集，实施阶段产出（MS5 T5.1）
+    # 2026-12-04 T1.1/T1.2 落地移除：memserve 六包骨架、Dockerfile / docker-compose.yml / .dockerignore
 }
 
 

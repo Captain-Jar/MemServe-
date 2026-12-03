@@ -1,9 +1,21 @@
-.venv/
+# 运行时生成物（不入库）
+data/
+# 部署配置含 Key，本地从 memserve.toml.example 复制，不入库
+memserve.toml
+
+# Python
 __pycache__/
 *.pyc
-.env
-*.log
+.venv/
+*.egg-info/
+dist/
+build/
 .pytest_cache/
 .coverage
 htmlcov/
-*.egg-info/
+
+# 敏感与日志（沿用原有条目）
+.env
+*.log
+
+# 注意：uv.lock 必须入库（裸机与容器同一套依赖的锁定真相源，D9 纪律）
