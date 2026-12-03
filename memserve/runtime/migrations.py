@@ -11,8 +11,10 @@
 
 约定（详见 docs/02-design/03-数据库设计.md）：
 - 时间戳统一 INTEGER Unix 毫秒（UTC），展示层转换；
-- 主键统一 id INTEGER PRIMARY KEY AUTOINCREMENT；表间为逻辑关联字段，
-  禁止物理外键（docs/rules/database_rules.md §4.2），关联完整性由应用层维护；
+- 内部主键统一 id INTEGER PRIMARY KEY AUTOINCREMENT（不对外暴露）；对外业务 ID
+  （memory_id / task_id / record_id）为独立 ULID 列（TEXT 26 字符定长，Crockford
+  Base32），跨表逻辑关联一律存 ULID；禁止物理外键
+  （docs/rules/database_rules.md §4.2），关联完整性由应用层维护；
 - JSON 列（messages / content_history / tags / source_ref / conflict_ref /
   basis_source_ref）为明确约定的结构化存储（database_rules.md §3.7 例外条款），
   结构定义见数据库设计文档 §2.7；
@@ -32,6 +34,7 @@ _M001 = [
     """
     CREATE TABLE memories (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        memory_id        TEXT    NOT NULL UNIQUE CHECK (length(memory_id) = 26),
         namespace        TEXT    NOT NULL CHECK (length(namespace) > 0),
         user_id          TEXT    NOT NULL CHECK (length(user_id) > 0),
         agent_id         TEXT    NOT NULL CHECK (length(agent_id) > 0),
@@ -49,7 +52,7 @@ _M001 = [
                              'active', 'superseded', 'archived', 'deleted')),
         state_changed_at INTEGER NOT NULL,
         source_ref       TEXT    NOT NULL CHECK (json_valid(source_ref)),
-        source_task_id   INTEGER NOT NULL,
+        source_task_id   TEXT    NOT NULL CHECK (length(source_task_id) = 26),
         created_at       INTEGER NOT NULL,
         last_seen_at     INTEGER NOT NULL,
         conflict_ref     TEXT    CHECK (json_valid(conflict_ref))
@@ -59,7 +62,7 @@ _M001 = [
     """
     CREATE TABLE memory_vectors (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
-        memory_id INTEGER NOT NULL UNIQUE,
+        memory_id TEXT    NOT NULL UNIQUE CHECK (length(memory_id) = 26),
         embedding BLOB    NOT NULL
     )
     """,
@@ -67,6 +70,7 @@ _M001 = [
     """
     CREATE TABLE tasks (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id          TEXT    NOT NULL UNIQUE CHECK (length(task_id) = 26),
         namespace        TEXT    NOT NULL CHECK (length(namespace) > 0),
         user_id          TEXT    NOT NULL CHECK (length(user_id) > 0),
         agent_id         TEXT    NOT NULL CHECK (length(agent_id) > 0),
@@ -90,8 +94,9 @@ _M001 = [
     """
     CREATE TABLE conflict_records (
         id               INTEGER PRIMARY KEY AUTOINCREMENT,
-        new_memory_id    INTEGER NOT NULL,
-        old_memory_id    INTEGER NOT NULL,
+        record_id        TEXT    NOT NULL UNIQUE CHECK (length(record_id) = 26),
+        new_memory_id    TEXT    NOT NULL CHECK (length(new_memory_id) = 26),
+        old_memory_id    TEXT    NOT NULL CHECK (length(old_memory_id) = 26),
         basis_source_ref TEXT    NOT NULL CHECK (json_valid(basis_source_ref)),
         decided_at       INTEGER NOT NULL
     )
@@ -104,7 +109,7 @@ _M001 = [
         user_id         TEXT    NOT NULL CHECK (length(user_id) > 0),
         agent_id        TEXT    NOT NULL CHECK (length(agent_id) > 0),
         idempotency_key TEXT    NOT NULL CHECK (length(idempotency_key) > 0),
-        task_id         INTEGER NOT NULL,
+        task_id         TEXT    NOT NULL CHECK (length(task_id) = 26),
         created_at      INTEGER NOT NULL,
         expires_at      INTEGER NOT NULL,
         UNIQUE (namespace, user_id, agent_id, idempotency_key)
