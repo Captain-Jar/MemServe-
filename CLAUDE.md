@@ -22,9 +22,10 @@
 8. 不得擅自增加需求文档中未定义的业务功能；发现必要的补充项时，应先提出建议。
 9. 按合理的任务粒度推进工作，不得为了追求一次性完成而跳过必要的分析、评审和验证。
 
-(3)数据库设计规则---未涉及,忽略
+(3)数据库设计规则
 
-1. 涉及数据库设计或修改时，必须阅读 `docs/rules/database-rules.md`，并遵守其规则。
+1. 涉及数据库设计或修改时，必须阅读 `docs/rules/database_rules.md`，并遵守其规则。
+2. 提交检查项：改动 `memserve/runtime/migrations.py` 必须同步重新导出 `scripts/sql/schema.sql`（`python memserve/runtime/migrations.py --export-sql scripts/sql/schema.sql`），并确认 `tests/unit/test_schema_sql_in_sync.py` 通过；schema.sql 为自动生成物，禁止手改。
 
 (4) API接口设计规则---未涉及,忽略
 
