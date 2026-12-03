@@ -1,0 +1,8 @@
+# MemServe API 契约真相源 —— 设计期最小占位骨架，接口设计阶段填充。
+# 规则依据: docs/rules/api_rules.md §6.10 —— 实施期从 FastAPI 导出 OpenAPI 后
+# 与本文件做一致性比对（后续加测试用例），禁止只改其一。
+openapi: 3.1.0
+info:
+  title: MemServe API
+  version: 0.0.0
+paths: {}

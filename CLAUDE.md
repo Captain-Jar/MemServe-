@@ -27,8 +27,8 @@
 1. 涉及数据库设计或修改时，必须阅读 `docs/rules/database_rules.md`，并遵守其规则。
 2. 提交检查项：改动 `memserve/runtime/migrations.py` 必须同步重新导出 `scripts/sql/schema.sql`（`python memserve/runtime/migrations.py --export-sql scripts/sql/schema.sql`），并确认 `tests/unit/test_schema_sql_in_sync.py` 通过；schema.sql 为自动生成物，禁止手改。
 
-(4) API接口设计规则---未涉及,忽略
+(4) API接口设计规则
 
-1. 涉及 API 接口设计或修改时，必须阅读 `docs/rules/api-rules.md`，并遵守其规则。
+1. 涉及 API 接口设计或修改时，必须阅读 `docs/rules/api_rules.md`，并遵守其规则。
 
 
