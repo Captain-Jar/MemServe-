@@ -29,7 +29,7 @@ _PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_/])((?:docs|memserve)/[^\s`'\"()（）<>{}|,，。；;：:]+)"
 )
 
-# 根级容器三件套（2026-12-04 选型 13 改判：Docker 为第一形态，见 02 §5 D9）；
+# 根级容器三件套（2026-12-04 选型 13 两次改判：三档运行形态，验证/部署容器，见 02 §5 D9）；
 # 精确字面匹配，前后不得紧跟路径/标识符字符，避免误匹配子串
 _ROOT_FILE_RE = re.compile(
     r"(?<![A-Za-z0-9_./-])(Dockerfile|docker-compose\.yml|\.dockerignore)(?![A-Za-z0-9_./-])"

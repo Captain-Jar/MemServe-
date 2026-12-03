@@ -2,22 +2,48 @@
 
 智能记忆服务：服务端内置 LLM 调用，负责记忆提取、重要性打分、冲突裁决；差异化价值在可治理的长期记忆——冲突裁决、遗忘、来源追溯。
 
-> 状态：设计已评审通过，实施进行中。`Dockerfile` / `docker-compose.yml` / `memserve.toml.example` 等骨架文件在骨架阶段创建；本文描述的是已定死的目标运行方式（设计依据：`docs/02-design/02-整体架构设计.md` §1.1-13 / §5 D9）。
+> 状态：设计已评审通过，实现阶段进行中。`Dockerfile` / `docker-compose.yml` / `memserve.toml.example` 等骨架文件在 MS1 创建；本文描述已定死的运行方式（设计依据：`docs/02-design/02-整体架构设计.md` §1.1-13 / §5 D9，2026-12-04 二次修订）。
 
-## 运行形态
+## 运行形态（三档）
 
-- **主形态：Docker + docker compose**。开发、验证、生产统一同一个镜像（基准 `python:3.13-slim`）；容器内单进程单 worker，compose 仅本服务一个容器，不引入任何依赖服务（无 Postgres/Redis 等）。
-- **可选形态：裸机 pip install + `memserve serve`**。给不愿装 Docker 的部署者，同时作为 AC-016-1「单命令启动」的独立证明。
+| 档 | 运行方式 | 口径 |
+|---|---|---|
+| 日常开发 | **裸机**：uv venv + `memserve serve`（服务本体约 200~400 MB） | Docker Desktop 用时启动、用完 `wsl --shutdown` 释放内存 |
+| 技术验证 | **容器内实测**（V2/V4/V5/V6/V7，统一镜像 python:3.13-slim） | 性能与兼容性数字以容器为准，不维护两套数字 |
+| 部署 | **容器**：`docker compose up`（单服务单容器，单进程单 worker，无依赖服务） | 不愿装 Docker 的部署者可走裸机 pip install + `memserve serve`（AC-016-1 独立证明） |
+
+修订理由：开发机内存 15.7 GB（实测可用仅 2.3 GB），Docker Desktop 常驻需 1.5~3 GB，统一容器开发必然大量换页。双环境漂移由两条纪律约束：依赖统一经 `pyproject.toml` 声明（uv 锁定）；判定只认容器内数字。
 
 外部依赖：OpenAI 兼容 LLM API 与 embedding API（部署者配置 Key），属网络依赖，不计入本地进程。
 
-## 开发期运行方式（定死，见 02 §5 D9）
+## 环境准备（开发机，Windows）
 
-- `docker compose up` 为**唯一启动方式**；**.venv 不用于本项目开发**（避免容器/裸机双环境依赖漂移）。
-- PyCharm 连接到容器内解释器，或用 `docker compose exec` 方式调试；pytest 等开发命令同样在容器内执行。
-- 改代码只重启进程（`docker compose restart`），不重建镜像；只有 `pyproject.toml`（依赖）变更才重建（`docker compose up --build`）。
+1. **`.wslconfig`（必须，已创建于 `C:\Users\21167\.wslconfig`）**：
 
-## 挂载策略（compose 定死）
+   ```ini
+   [wsl2]
+   memory=4GB
+   processors=4
+   swap=2GB
+   ```
+
+   理由：不配置时 WSL2 默认按宿主机 50%（约 7.8 GB）分配内存，在 15.7 GB 开发机上等于必然 OOM。修改后需 `wsl --shutdown` 再启动 Docker Desktop 才生效。
+
+2. **uv**（已装 0.13.0）：裸机开发环境 `uv venv` + `uv sync`（依赖以 `pyproject.toml` 为唯一声明，MS1 产出）。
+3. **Docker Desktop 按需启停**：技术验证/部署时启动（首次可能有向导）；用完 `wsl --shutdown` 释放内存。
+4. **裸机内存看门狗（必须）**：裸机没有容器 OOM 保护，开发期服务经看门狗启动：
+
+   ```bash
+   python scripts/dev_watchdog.py -- memserve serve
+   ```
+
+   每 30 秒检查服务进程 RSS，超过 1.5 GB 记录日志并重启；意外退出自动重启（最小间隔 5 秒）。阈值/周期可调（`--threshold-mb` / `--interval`），日志可落文件（`--log-file`）。
+
+**磁盘事实（记录，暂不迁移）**：Docker 数据在 C 盘 `C:\Users\21167\AppData\Local\Docker\wsl\disk\docker_data.vhdx`（实测已 2.64 GB）；**vhdx 只增不减**，删镜像不归还宿主磁盘，需手动压缩回收。C 盘空闲 374.8 GB、D 盘空闲 252.1 GB（2026-12-04 实测）。
+
+**MS1 环境准备顺序（定死）**：写 `.wslconfig` → 启动 Docker Desktop → 查已有镜像（vhdx 已有 2.64 GB，可能可复用 python:3.13-slim）→ 验证容器能起且限制生效 → 再跑五项验证。
+
+## 容器档挂载策略（compose 定死）
 
 | 内容 | 挂载方式 | 映射 |
 |---|---|---|
@@ -28,11 +54,14 @@
 
 **理由**：Windows 上 bind mount 跨文件系统（NTFS → WSL2/VM），SQLite 的小 IO 会明显变慢且 WAL 可能异常；因此数据目录必须用命名卷（Docker 管理的本地文件系统），源码才用 bind mount。容器内 WAL 与命名卷行为由验证项 V7 实测确认（02 §1.2）。
 
-## 资源限制
+改代码只重启进程（`docker compose restart`），不重建镜像；只有 `pyproject.toml`（依赖）变更才重建（`docker compose up --build`）。
 
-compose 中内存上限 **2g**（`mem_limit` / `deploy.resources.limits.memory`）。理由：开发机 16 GB 需同时运行 PyCharm、浏览器、Claude Code；服务内存泄漏时容器被 OOM kill 而非拖垮 Windows。
+## 资源限制（两层）
 
-## 裸机可选形态
+- compose 内存上限 **2g**（`mem_limit` / `deploy.resources.limits.memory`）：服务内存泄漏时容器被 OOM kill 而非拖垮 Windows。
+- `.wslconfig` 封顶 WSL2 整体 **4GB / 4 核 / swap 2GB**：开发机 15.7 GB 需同时运行 PyCharm、浏览器、Claude Code。
+
+## 裸机部署形态（可选交付）
 
 ```bash
 pip install .          # server 全量依赖
@@ -44,5 +73,6 @@ memserve serve         # 单命令启动：先回收 running 任务，后开始�
 ## 文档
 
 - 需求与设计：`docs/02-design/`（00- 前缀为冻结的需求输入；01~05 为设计产出与评审记录）
+- 计划：`docs/05-plan/01-任务拆解与里程碑.md`（6 里程碑 / 35 任务 / 43.5 人天）
 - API 契约真相源：`docs/04-api/openapi.yaml`（OpenAPI 3.1.0）
 - 项目规则：`docs/rules/`（database_rules.md / api_rules.md）
