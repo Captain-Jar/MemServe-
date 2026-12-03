@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 .env
 *.log
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
