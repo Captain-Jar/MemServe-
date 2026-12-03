@@ -98,9 +98,11 @@ paths:
           schema:
             type: integer
             minimum: 1
-            maximum: 50
             default: 10
-          description: 返回条数上限（默认值，可配置；AC-010-1）
+          description: >-
+            返回条数上限（默认 10，合法范围上限默认 50；默认值，可配置；
+            实际上限由部署配置（M16）决定，超限由服务层返回 400；AC-010-1。
+            R4 裁决：可配置上限不在契约硬校验）。
         - $ref: '#/components/parameters/TypeOptQuery'
         - $ref: '#/components/parameters/TagOptQuery'
         - $ref: '#/components/parameters/StateOptQuery'
@@ -179,6 +181,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -210,6 +214,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TaskStatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -270,6 +276,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -340,6 +348,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -455,6 +465,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -519,6 +531,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -548,6 +562,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -578,6 +594,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SourceResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -605,6 +623,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConflictChainResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -670,6 +690,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RerunResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -710,8 +732,9 @@ components:
       schema:
         type: string
         minLength: 1
-        maxLength: 128
-      description: 终端用户 ID（长度上限默认值，可配置；不校验真实性，REQ-019）
+      description: >-
+        终端用户 ID（长度上限默认 128；默认值，可配置；实际上限由部署配置（M16）决定，
+        超限由服务层返回 400；不校验真实性，REQ-019。R4 裁决：可配置上限不在契约硬校验）。
     UserIdQuery:
       name: user_id
       in: query
@@ -719,8 +742,9 @@ components:
       schema:
         type: string
         minLength: 1
-        maxLength: 128
-      description: 终端用户 ID（作用域强制；长度上限默认值可配置，AC-019-1）
+      description: >-
+        终端用户 ID（作用域强制；长度上限默认 128；默认值，可配置；
+        实际上限由部署配置（M16）决定，超限由服务层返回 400；AC-019-1。R4 裁决）。
     AgentIdQuery:
       name: agent_id
       in: query
@@ -754,8 +778,9 @@ components:
       schema:
         type: string
         minLength: 1
-        maxLength: 128
-      description: user_id 筛选（管理员治理面）
+      description: >-
+        user_id 筛选（管理员治理面；长度上限默认 128；默认值，可配置；
+        实际上限由部署配置（M16）决定，超限由服务层返回 400。R4 裁决）。
     AgentIdOptQuery:
       name: agent_id
       in: query
@@ -812,7 +837,11 @@ components:
       description: 每页条数（默认 20，可配置；上限 100 为设计护栏，见 04-API接口设计.md §5）
   responses:
     BadRequest:
-      description: 参数错误（code=invalid_argument，retryable=false）
+      description: >-
+        参数错误（code=invalid_argument，retryable=false）。
+        path 业务 ID 格式非法（非 ULID）亦返回本响应，message 必须指出期望格式，
+        如「memory_id 应为 26 字符 ULID」「task_id 应为 26 字符 ULID」（R5 裁决）。
+        可配置上限（messages 数量 / user_id 长度 / top_k 范围等）超限由服务层按 M16 部署配置判定并返回 400（R4 裁决）。
       content:
         application/json:
           schema:
@@ -1035,6 +1064,9 @@ components:
           maximum: 1
           description: >-
             综合分 = 语义×w1 + 重要性×w2 + 新鲜度×w3（REQ-008，权重和=1，AC-008-4）。
+            语义分量 = (cos+1)/2 仿射归一（cos 为余弦相似度，单调保序，值域 [0,1]；R2 裁决）。
+            已知后果：文本相似度实际分布集中在 0.6~0.95，归一后落在 0.8~0.975，score 区分度被压缩；
+            若改用其他单调映射（如 sigmoid）属契约变更，须走变更流程，不得静默替换。
             降级模式（degraded=true）下 score 的分量构成不同（缺语义相似项），
             不可与正常模式的 score 跨模式比较；调用方若用 score 做阈值过滤，
             降级期间结果会显著偏移（D-A12 锐化）。当前处于哪种模式由 degraded 布尔标记告知。
@@ -1083,6 +1115,7 @@ components:
         memory_id:
           $ref: '#/components/schemas/Ulid'
         state:
+          # 内联副本：取值必须与公共 MemoryState 同步修改（可空枚举需含 null，故内联；2026-12-04 评审标注）
           type: [string, 'null']
           enum: [active, superseded, archived, deleted, null]
         content:
@@ -1103,6 +1136,7 @@ components:
           type: [integer, 'null']
           description: 下次重试时间（Unix 毫秒）；非退避等待为 null
         error_type:
+          # 内联副本：取值必须与公共 ErrorType 同步修改（可空枚举需含 null，故内联；2026-12-04 评审标注）
           type: [string, 'null']
           enum: [timeout, http_429, http_5xx, http_400, content_violation, null]
         created_at:
@@ -1134,6 +1168,7 @@ components:
           type: integer
           minimum: 0
         error_type:
+          # 内联副本：取值必须与公共 ErrorType 同步修改（可空枚举需含 null，故内联；2026-12-04 评审标注）
           type: [string, 'null']
           enum: [timeout, http_429, http_5xx, http_400, content_violation, null]
         last_error_at:
@@ -1167,13 +1202,16 @@ components:
           items:
             $ref: '#/components/schemas/Message'
           minItems: 1
-          maxItems: 100
-          description: 单段会话消息数组（1..100，默认值可配置，AC-002-3；不支持一次混传多段会话）
+          description: >-
+            单段会话消息数组（数量上限默认 100；默认值，可配置；实际上限由部署配置（M16）决定，
+            超限由服务层返回 400；AC-002-3。R4 裁决：可配置上限不在契约硬校验；
+            不支持一次混传多段会话）。
         user_id:
           type: string
           minLength: 1
-          maxLength: 128
-          description: 终端用户 ID（长度上限默认值可配置；不校验真实性，AC-019-1）
+          description: >-
+            终端用户 ID（长度上限默认 128；默认值，可配置；实际上限由部署配置（M16）决定，
+            超限由服务层返回 400；不校验真实性，AC-019-1。R4 裁决）。
         agent_id:
           type: string
           minLength: 1
@@ -1254,6 +1292,7 @@ components:
           $ref: '#/components/schemas/Ulid'
         task_status:
           $ref: '#/components/schemas/TaskState'
+          description: 来源任务的 tasks.status（溯源视图别名，枚举同 TaskState；2026-12-04 评审标注）
         retain_until:
           type: [integer, 'null']
         messages:

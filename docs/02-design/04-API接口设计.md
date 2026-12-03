@@ -6,7 +6,7 @@
 | 依据 | docs/02-design/00-需求文档.md v1.6（冻结）REQ-001/002/005~019/023/024/026；docs/02-design/01-功能模块梳理.md §3；02-整体架构设计.md（FastAPI / MCP 双传输 / 三端对等）；03-数据库设计.md（冻结字段字典）；docs/rules/api_rules.md（§6 项目特异性约束优先，§6.11 锁定 OpenAPI 3.1.0）；prototype/（7 页面） |
 | 契约真相源 | `docs/04-api/openapi.yaml`（OpenAPI 3.1.0，JSON Schema 2020-12）；本文为说明与映射，契约细节以 yaml 为准；实施期 FastAPI 导出与 yaml 一致性比对，禁止只改其一 |
 | 硬约束 | 时间一律 integer（Unix 毫秒 UTC）；业务 ID 一律 ULID（26 字符）；成功 `{data, request_id}` / 失败 `{error:{code,message,retryable}, request_id}`；权限按 `/admin/*` 与 `/v1/*` 前缀划分；三端业务字段对等；可空用 `type: [<type>, "null"]`，禁 nullable / 布尔 exclusive* / 单数 example |
-| 状态 | **审核通过**（2026-12-04）：D-A 系列 10 项设计决定全部同意，D-A6/D-A11/D-A12 按审核意见锐化；Q-A1/Q-A2 裁决见 §5.2 |
+| 状态 | **已评审通过 · 2026-12-04**：D-A 系列 10 项设计决定全部同意，D-A6/D-A11/D-A12 按审核意见锐化；Q-A1/Q-A2 裁决见 §5.2；2026-12-04 设计评审修正：§1.3 规则引用更正为 database_rules §6.4、§2.17 task_status 别名标注、§1.2 rate_limited 预留码澄清；R4/R5 裁决落地：可配置上限移出契约硬校验（§6）、path ID 格式非法 400 且 message 指出期望格式（§1.2，openapi 10 端点补 400 声明）（见 docs/02-design/05-设计方案评审.md §5.2） |
 | 验证记录 | openapi-spec-validator（3.1）校验通过；§6.11 禁用法扫描 0 处；20 operations 全部有 operationId（2026-12-04） |
 
 ---
@@ -28,12 +28,12 @@
 
 | code | HTTP | retryable | 触发场景 |
 |---|---|---|---|
-| invalid_argument | 400 | false | 参数校验失败（messages 越界 / top_k 越界 / user_id 超长 / 白名单外字段 / 枚举外取值） |
+| invalid_argument | 400 | false | 参数校验失败（messages 越界 / top_k 越界 / user_id 超长 / 白名单外字段 / 枚举外取值 / **path 业务 ID 格式非法（非 ULID）**——message 必须指出期望格式，如「memory_id 应为 26 字符 ULID」，R5 裁决 2026-12-04）；可配置上限超限由服务层按 M16 部署配置判定（R4 裁决） |
 | unauthorized | 401 | false | 无 Key / 伪造 / 已停用（AC-017-2） |
 | forbidden | 403 | false | 调用方访问 /admin/*（AC-017-1）；namespace 不一致（AC-018-1，无副作用）；调用方显式传 state（AC-010-5，message 含「state 过滤仅管理员 Key 可用」） |
 | not_found | 404 | false | 资源不存在；不在调用方作用域内（跨 namespace 任务 AC-026-3、跨 user 记忆 AC-014-3 一律 404，不泄露存在性） |
 | invalid_state | 409 | false | 动作×状态矩阵不允许（AC-007-2/4）；非 failed 重跑；非 active 编辑（设计默认 D-A3） |
-| rate_limited | 429 | true | 限流 |
+| rate_limited | 429 | true | 限流（**预留码**：需求未定义限流功能，本版不实现限流中间件；429 仅在 add/search 声明为契约预留，其余端点不声明——2026-12-04 设计评审澄清） |
 | internal | 500 | true | 服务端错误（5xx 口径，api_rules §6.7） |
 
 retryable 口径与任务重试分流一致（超时/429/5xx → true；400/401/403/404/409 → false）。
@@ -44,7 +44,7 @@ retryable 口径与任务重试分流一致（超时/429/5xx → true；400/401/
 - 业务 ID 全部 ULID string（26 字符，pattern `^[0-9A-HJKMNP-TV-Z]{26}$`）：memory_id / task_id / record_id / source_task_id / session_id / supersedes / superseded_by / new_memory_id / old_memory_id。内部自增 id 不出现在任何接口（规则 §4.6/4.7）。
 - 枚举与 DB CHECK 完全一致：type 3 值 / state 4 值 / status 4 值 / error_type 5 存储码（中文展示映射由前端做，接口返回存储码）。
 - 可空字段用 `type: [<type>, "null"]`：snippet / expired_at / conflict_ref / next_retry_at / lease_expires_at / last_error_at / error_type / retain_until / messages（溯源过期时）。
-- importance / score：number，[0,1]（与 DB CHECK 一致）；禁止等值比较，测试用容差（api_rules §6.4）。
+- importance / score：number，[0,1]（与 DB CHECK 一致）；禁止等值比较，测试用容差（database_rules §6.4）。score 语义分量 = (cos+1)/2 仿射归一（R2 裁决，见 01 M11；已知区分度压缩后果与「改映射属契约变更」约束同处记录）。
 - messages 结构 `[{role: user|assistant, text: string}]`（03 §2.7 / D-10）；source_ref / conflict_ref JSON 结构与 03 §2.7 逐字段一致。
 
 ### 1.4 作用域与分页
@@ -66,7 +66,7 @@ retryable 口径与任务重试分流一致（超时/429/5xx → true；400/401/
 
 | 参数 | 类型 | 必填 | 默认 | 校验 |
 |---|---|---|---|---|
-| messages | array[Message] | 是 | — | 1..100 条（默认可配）；role ∈ user/assistant |
+| messages | array[Message] | 是 | — | 1..100 条（上限默认值，可配置；契约不硬校验，服务层按 M16 配置校验，R4）；role ∈ user/assistant |
 | user_id | string | 是 | — | 非空，≤128（默认可配） |
 | agent_id | string | 是 | — | 非空 |
 | namespace | string | 否 | Key 绑定值 | 已声明值；调用方不一致 → 403 |
@@ -85,7 +85,7 @@ AC：001-1、001-3、002-1、002-3、018-1、018-2、019-1、023-1~4。（002-2 
 | query | string | 是 | — | 非空 |
 | user_id / agent_id | string | 是 | — | 作用域强制 |
 | namespace | string | 否 | Key 绑定值 | 同上 |
-| top_k | integer | 否 | 10 | 1..50，越界 400 |
+| top_k | integer | 否 | 10 | 1..50（默认范围，可配置），越界 400（服务层按 M16 配置校验，R4） |
 | type | enum | 否 | — | 3 枚举 |
 | tag | string | 否 | — | 单标签精确匹配 |
 | state | enum | 否 | 仅 active | **仅管理员显式传参生效**；调用方显式传 → 403 + 说明文案 |
@@ -189,7 +189,7 @@ AC：007-2、007-3、007-4、013-1。
 
 ### 2.17 GET /admin/memories/{memory_id}/source — 来源追溯（admin）
 
-角色：仅管理员。响应 data（SourceData）：`{memory_id, source_ref, source_task_id, task_status, retain_until, messages: [Message]|null, expired: bool}`。
+角色：仅管理员。响应 data（SourceData）：`{memory_id, source_ref, source_task_id, task_status, retain_until, messages: [Message]|null, expired: bool}`。task_status 为来源任务 tasks.status 的溯源视图别名（枚举同 TaskState，避免与记忆字段混淆）。
 业务规则：取文路径「记忆 → source_task_id → messages」（AC-003-4）；保留期内返回原文（AC-013-3）；过期 messages=null + expired=true + resolvable=false，已过期原文返回条数 0（AC-024-4）；任务记录永久保留，source_task_id 始终可解析（AC-024-6）。
 AC：003-4、013-3、024-4、024-6。
 
@@ -344,5 +344,5 @@ MCP 工具数自检：add / search / get_core / forget / task_status = 5，治�
 
 - `docs/04-api/openapi.yaml`：OpenAPI 3.1.0（JSON Schema 2020-12），20 operations / 16 paths / 44 schemas / 7 错误码 / 7 公共错误响应。
 - 语法锁定（api_rules §6.11）：可空一律 `type: [<type>, "null"]`；无 nullable / 布尔 exclusiveMinimum/exclusiveMaximum / 单数 example（已扫描 0 处）。
-- 实施期：FastAPI 导出 OpenAPI 后与 yaml 做一致性比对（测试用例后续加），禁止只改其一；配置默认值（128 / 100 / 20 / 10 / 50 等）在 yaml 中以 default + description 标注「默认值，可配置」，AC-016-2 的生效面在 M16 配置，不在契约硬编码。
+- 实施期：FastAPI 导出 OpenAPI 后与 yaml 做一致性比对（测试用例后续加），禁止只改其一；**可配置上限不在契约硬校验（R4 裁决 2026-12-04）**：messages maxItems / user_id maxLength / top_k maximum 硬上限已移除，保留 default，description 标注「默认值，可配置；实际上限由部署配置（M16）决定，超限由服务层返回 400」——这些上限是 33 项可配置参数，契约写死等于第二处硬编码，违反 AC-016-2；固定下限护栏（minItems / minLength / minimum = 1）与 page_size 上限 100（D-A5 设计护栏，非 33 项可配置参数）保留。实施期一致性比对以默认快照为基准，配置相关的校验上限不在比对范围。
 - 本文与 yaml 的关系：本文说明业务规则 / 三端映射 / AC 覆盖；字段级契约以 yaml 为准。两者不一致时先修 yaml 再同步本文（真相源唯一）。
