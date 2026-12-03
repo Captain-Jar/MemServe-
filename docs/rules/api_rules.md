@@ -60,3 +60,13 @@
 9. **敏感信息**：任何响应不得回显完整的 API Key；日志中 Key 必须脱敏。
 10. **契约真相源**：`docs/04-api/openapi.yaml` 为设计期契约真相源（接口设计阶段已填充；说明与三端映射见 `docs/02-design/04-API接口设计.md`）；实施期从 FastAPI 导出 OpenAPI 后与该文件做一致性比对（后续加测试用例），禁止只改其一。
 11. **OpenAPI 语法锁定**：契约使用 OpenAPI 3.1.0（JSON Schema 2020-12）。禁止使用 3.0 专有写法：`nullable`、布尔型 `exclusiveMinimum`/`exclusiveMaximum`、单数 `example`；可空字段一律用 `type: [<type>, "null"]` 表达。理由：FastAPI 新版默认导出 3.1，与契约保持一致可减少实施期一致性比对的格式差异。
+
+## 7. 交付检查清单
+
+接口设计 / 契约交付必须逐项通过以下检查（长期有效，无需在任务提示词中重复）：
+
+1. **lint 通过**：契约文件经 openapi-spec-validator（或等效工具）按 OpenAPI 3.1 校验通过。
+2. **禁用法扫描**：§6.11 所列 3.0 专有写法（`nullable`、布尔型 `exclusiveMinimum`/`exclusiveMaximum`、单数 `example`）出现次数 = 0；可空字段全部为 `type: [<type>, "null"]`。
+3. **operationId 齐全**：每个 operation 均有 operationId，无缺失、无重复。
+4. **端点→AC 覆盖率**：每个端点标注实现的 AC 编号；设计文档文末有「端点→AC」映射汇总表；接口层可验证 AC 覆盖率 = 100%，非接口层 AC 明确排除并说明归属。
+5. **错误码 retryable 映射**：错误码集合与 §6.2 一致；每个错误响应的 retryable 与 §6.7 口径一致（超时 / 429 / 5xx → true；400 / 401 / 403 / 404 / 409 → false），逐码核对无遗漏。

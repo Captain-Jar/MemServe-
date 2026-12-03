@@ -161,7 +161,11 @@ paths:
         保留期 7 天（默认可配）期满物理删除（REQ-009，M14 执行）。
         动作×状态矩阵：仅 active → deleted（200）；superseded/archived/deleted → 409（AC-007-2）。
         作用域强制：memory 不属于调用方 namespace+user_id+agent_id → 404（AC-019-2）。
-        与用户维度删除（DELETE /v1/users/{user_id}/memories/{memory_id}）同一语义，均经 M10 状态机。
+        三个删除端点并列（D-A6 锐化）：本端点 = 核心删除（REQ-001 三端对等，调用方限
+        Key 绑定 namespace + 传入 user_id/agent_id 作用域，管理员可指定任一已声明作用域）；
+        DELETE /v1/users/{user_id}/memories/{memory_id} = 用户维度删除（REQ-014，代调 path user_id）；
+        DELETE /admin/memories/{memory_id} = 治理删除（仅管理员，任意记忆，调用方 403）。
+        三者行为走同一 M10 实现，权限边界不同，实现时不得合并为一个端点。
         MCP forget 的 memory_id 分支映射到本操作；原文片段分支为 MCP 独有能力（REQ-001，无公共 HTTP 端点）。
       parameters:
         - $ref: '#/components/parameters/MemoryIdPath'
@@ -317,9 +321,14 @@ paths:
       operationId: deleteUserMemory
       summary: 用户维度删除（软删）
       description: >-
-        用户维度 API 4 操作之一（AC-014-1）。与核心单条删除同一语义（M10 状态机）：
+        用户维度 API 4 操作之一（AC-014-1），调用方 Key 代调传 path user_id（REQ-014），
+        限 Key 绑定 namespace，跨 user / 不存在 → 404（AC-014-3）。
+        三个删除端点并列（D-A6 锐化）：本端点 = 用户维度删除；
+        DELETE /v1/memories/{memory_id} = 核心删除（REQ-001 三端对等，作用域强制）；
+        DELETE /admin/memories/{memory_id} = 治理删除（仅管理员，任意记忆，调用方 403）。
+        三者行为走同一 M10 实现，权限边界不同，实现时不得合并为一个端点：
         仅 active → deleted（200），其余状态 → 409（AC-007-2）；
-        软删后默认检索立即不可见（AC-009-3）；跨 user / 不存在 → 404（AC-014-3）。
+        软删后默认检索立即不可见（AC-009-3）。
       parameters:
         - $ref: '#/components/parameters/UserIdPath'
         - $ref: '#/components/parameters/MemoryIdPath'
@@ -406,7 +415,11 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/MemoryState'
-          description: 状态筛选（管理员治理面，省略不过滤）
+          description: >-
+            状态筛选（管理员治理面）。省略 → 不过滤，返回 active/superseded/archived/deleted 四态；
+            显式传值 → 按值过滤。注意与 /v1/* 的 state 参数非对称（D-A11）：/v1/* 省略 = 默认仅 active、
+            调用方显式传值 = 403；本参数仅管理员可用（/admin/* 前缀），无 403 分支。
+            实现时不得把两处统一成「都不过滤」或「都默认 active」。
         - $ref: '#/components/parameters/PageQuery'
         - $ref: '#/components/parameters/PageSizeQuery'
       responses:
@@ -490,9 +503,13 @@ paths:
       operationId: deleteMemoryAdmin
       summary: 治理删除（软删）
       description: >-
-        控制台删除（AC-013-1）。动作×状态矩阵：仅 active → deleted（200），
-        superseded/archived/deleted → 409（AC-007-2）。软删后默认检索立即不可见（AC-009-3），
-        保留期 7 天期满物理删除（REQ-009）。
+        控制台删除（AC-013-1），仅管理员 Key，可删任意记忆（无 user/agent 作用域参数，调用方 403）。
+        三个删除端点并列（D-A6 锐化）：本端点 = 治理删除；
+        DELETE /v1/memories/{memory_id} = 核心删除（REQ-001 三端对等，调用方作用域强制）；
+        DELETE /v1/users/{user_id}/memories/{memory_id} = 用户维度删除（REQ-014 代调 path user_id）。
+        三者行为走同一 M10 实现，权限边界不同，实现时不得合并为一个端点。
+        动作×状态矩阵：仅 active → deleted（200），superseded/archived/deleted → 409（AC-007-2）。
+        软删后默认检索立即不可见（AC-009-3），保留期 7 天期满物理删除（REQ-009）。
       parameters:
         - $ref: '#/components/parameters/MemoryIdPath'
       responses:
@@ -640,7 +657,9 @@ paths:
       description: >-
         仅 failed 可重跑：requeue 置 pending（AC-005-4），最终到达 extracted 或 failed；
         非 failed → 409（invalid_state）。重跑成功变 extracted 后 retain_until 按 90 天重算（AC-024-5）。
-        failed 原文保留 ≥7 天供重跑（AC-005-5）；原文已清理的 failed 任务重跑行为见 04-API接口设计.md §5（待确认）。
+        failed 原文保留 ≥7 天供重跑（AC-005-5）；原文已清理（保留期已过，messages=null）的
+        failed 任务重跑 → 409 invalid_state，message 必须给可操作提示（Q-A2 裁决）：
+        「原文已清理（保留期已过），无法重跑；如需重新提交本次对话，请调用 POST /v1/add」。
         仅管理员 Key（AC-017-1）。
       parameters:
         - $ref: '#/components/parameters/TaskIdPath'
@@ -767,8 +786,11 @@ components:
       schema:
         $ref: '#/components/schemas/MemoryState'
       description: >-
-        状态过滤，仅管理员 Key 显式传参生效；调用方 Key 显式传 state → 403
-        并说明「state 过滤仅管理员 Key 可用」（AC-010-5，api_rules §6.5）。
+        状态过滤（/v1/* 读面）。省略 → 默认仅 active；管理员 Key 显式传值 → 按值过滤；
+        调用方 Key 显式传值（任何值）→ 403 并说明「state 过滤仅管理员 Key 可用」，
+        不得静默忽略（AC-010-5，api_rules §6.5）。
+        注意与 /admin/memories 的 state 参数非对称（D-A11）：治理面省略 = 不过滤（返回四态）、
+        显式传值 = 过滤；本参数省略 = 仅 active、调用方传值 = 403。实现时不得统一成同一语义。
     PageQuery:
       name: page
       in: query
@@ -817,7 +839,10 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     InvalidState:
-      description: 动作×状态矩阵不允许（code=invalid_state，retryable=false；AC-007-2/4）
+      description: >-
+        动作×状态矩阵不允许（code=invalid_state，retryable=false；AC-007-2/4）；
+        非 active 编辑（设计默认 D-A3）；非 failed 重跑；原文已清理的 failed 任务重跑
+        （Q-A2 裁决：message 必须给可操作提示，指引调用 POST /v1/add 重新提交）。
       content:
         application/json:
           schema:
@@ -1008,7 +1033,12 @@ components:
           type: number
           minimum: 0
           maximum: 1
-          description: 综合分 = 语义×w1 + 重要性×w2 + 新鲜度×w3（REQ-008；降级路径无权重语义见 AC-012）
+          description: >-
+            综合分 = 语义×w1 + 重要性×w2 + 新鲜度×w3（REQ-008，权重和=1，AC-008-4）。
+            降级模式（degraded=true）下 score 的分量构成不同（缺语义相似项），
+            不可与正常模式的 score 跨模式比较；调用方若用 score 做阈值过滤，
+            降级期间结果会显著偏移（D-A12 锐化）。当前处于哪种模式由 degraded 布尔标记告知。
+            降级加权公式随 G6 声明（M12）。
         source_ref:
           $ref: '#/components/schemas/SourceRef'
     CoreMemoryItem:
@@ -1177,7 +1207,9 @@ components:
           description: 综合分降序，≤ top_k 条
         degraded:
           type: boolean
-          description: 降级标记（AC-012-1/2/3，不粘滞）
+          description: >-
+            降级标记（AC-012-1/2/3，不粘滞）：告知调用方当前结果处于正常模式还是降级模式；
+            两种模式的 score 分量构成不同，不可跨模式比较（见 score 字段说明，D-A12）。
     CoreData:
       type: object
       required: [memories, token_count]

@@ -6,7 +6,7 @@
 | 依据 | docs/需求文档.md v1.6（冻结）REQ-001/002/005~019/023/024/026；docs/02-design/01-功能模块梳理.md §3；02-整体架构设计.md（FastAPI / MCP 双传输 / 三端对等）；03-数据库设计.md（冻结字段字典）；docs/rules/api_rules.md（§6 项目特异性约束优先，§6.11 锁定 OpenAPI 3.1.0）；prototype/（7 页面） |
 | 契约真相源 | `docs/04-api/openapi.yaml`（OpenAPI 3.1.0，JSON Schema 2020-12）；本文为说明与映射，契约细节以 yaml 为准；实施期 FastAPI 导出与 yaml 一致性比对，禁止只改其一 |
 | 硬约束 | 时间一律 integer（Unix 毫秒 UTC）；业务 ID 一律 ULID（26 字符）；成功 `{data, request_id}` / 失败 `{error:{code,message,retryable}, request_id}`；权限按 `/admin/*` 与 `/v1/*` 前缀划分；三端业务字段对等；可空用 `type: [<type>, "null"]`，禁 nullable / 布尔 exclusive* / 单数 example |
-| 状态 | 待审核；设计决定与待确认问题见 §5 |
+| 状态 | **审核通过**（2026-12-04）：D-A 系列 10 项设计决定全部同意，D-A6/D-A11/D-A12 按审核意见锐化；Q-A1/Q-A2 裁决见 §5.2 |
 | 验证记录 | openapi-spec-validator（3.1）校验通过；§6.11 禁用法扫描 0 处；20 operations 全部有 operationId（2026-12-04） |
 
 ---
@@ -52,6 +52,7 @@ retryable 口径与任务重试分流一致（超时/429/5xx → true；400/401/
 - 调用方 Key：namespace 省略取绑定值（AC-018-2），传入不一致 → 403 且零副作用（AC-018-1）；user_id / agent_id 必填（作用域强制，AC-016-4 / AC-019-2）；user_id 不校验真实性，非空 ≤128（默认可配，AC-019-1）。
 - 管理员 Key：可指定任一已声明 namespace（AC-018-3）；治理列表 namespace 省略 = 全部已声明（D-A11）。
 - 分页：page（1 起，默认 1）+ page_size（默认 20 可配，上限 100 设计护栏 D-A5）；响应 pagination `{page, page_size, total}`。列表默认 created_at 降序。
+- **state 参数非对称（D-A11 锐化）**：`/v1/*` 省略 = 默认仅 active，调用方显式传值 = 403（管理员显式传值 = 过滤）；`/admin/memories` 省略 = 不过滤（返回四态），显式传值 = 过滤。非对称已写入 openapi 两处参数 description，实现时不得统一成「都不过滤」或「都默认 active」。
 
 ---
 
@@ -104,7 +105,8 @@ AC：001-1、006-3、011-1~3、016-4、019-2。
 
 角色：调用方 + 管理员。参数：memory_id（path，ULID）；user_id、agent_id（query 必填）；namespace 可选。
 响应 data：MemoryDetail（state=deleted）。
-业务规则：软删，仅 active → deleted，其余状态 409（AC-007-2）；默认检索立即不可见（AC-009-3）；7d 期满物理删除（REQ-009，M14）；跨作用域 404。与用户维度删除同语义（D-A6）；MCP forget 的 memory_id 分支映射本操作。
+业务规则：软删，仅 active → deleted，其余状态 409（AC-007-2）；默认检索立即不可见（AC-009-3）；7d 期满物理删除（REQ-009，M14）；跨作用域 404。MCP forget 的 memory_id 分支映射本操作。
+**三个删除端点并列（D-A6 锐化）**——行为走同一 M10 实现，权限边界不同，实现时不得合并：本端点 = **核心删除**（REQ-001 三端对等；调用方限 Key 绑定 namespace + 传入 user_id/agent_id 作用域，管理员可指定任一已声明作用域）；DELETE /v1/users/{user_id}/memories/{memory_id} = **用户维度删除**（REQ-014，代调 path user_id，见 §2.9）；DELETE /admin/memories/{memory_id} = **治理删除**（仅管理员，任意记忆，调用方 403，见 §2.15）。
 AC：001-1、007-2、009-3、019-2。
 
 ### 2.5 GET /v1/tasks/{task_id} — 任务状态查询（task）
@@ -137,7 +139,8 @@ AC：014-1、014-2、015-2。
 ### 2.9 DELETE /v1/users/{user_id}/memories/{memory_id} — 用户维度删除（user）
 
 角色：调用方 + 管理员。响应 data：MemoryDetail（state=deleted）。
-业务规则：与核心单条删除同语义（M10 矩阵：仅 active → deleted，其余 409）；软删立即不可见（AC-009-3）；跨 user 404。
+业务规则：M10 矩阵仅 active → deleted，其余 409；软删立即不可见（AC-009-3）；跨 user 404。
+**三个删除端点并列（D-A6 锐化）**：本端点 = **用户维度删除**（REQ-014，调用方 Key 代调传 path user_id，限 Key 绑定 namespace）；DELETE /v1/memories/{memory_id} = **核心删除**（REQ-001 三端对等，user_id/agent_id query 作用域强制，见 §2.4）；DELETE /admin/memories/{memory_id} = **治理删除**（仅管理员，任意记忆，调用方 403，见 §2.15）。三者行为同一 M10 实现，权限边界不同，不得合并。
 AC：007-2、009-3、014-1、014-3。
 
 ### 2.10 GET /admin/whoami — 管理员 Key 校验（admin）
@@ -175,6 +178,7 @@ AC：013-1、014-2（白名单语义）、017-1。
 
 角色：仅管理员。响应 data：MemoryDetail（state=deleted）。
 业务规则：矩阵仅 active → deleted，其余 409（AC-007-2）；软删立即不可见（AC-009-3）；7d 期满物理删除。
+**三个删除端点并列（D-A6 锐化）**：本端点 = **治理删除**（仅管理员 Key，可删任意记忆，无 user/agent 作用域参数，调用方 403）；DELETE /v1/memories/{memory_id} = **核心删除**（REQ-001 三端对等，调用方作用域强制，见 §2.4）；DELETE /v1/users/{user_id}/memories/{memory_id} = **用户维度删除**（REQ-014 代调 path user_id，见 §2.9）。三者行为同一 M10 实现，权限边界不同，不得合并。
 AC：007-2、009-3、013-1。
 
 ### 2.16 POST /admin/memories/{memory_id}/restore — 恢复（admin）
@@ -205,7 +209,7 @@ AC：005-4（支撑）、013-1。
 ### 2.20 POST /admin/tasks/{task_id}/rerun — 失败任务重跑（admin）
 
 角色：仅管理员。无请求体。响应 data：`{task_id, status: "pending"}`。
-业务规则：仅 failed 可重跑，非 failed 409；requeue 后最终到达终态（AC-005-4）；重跑成功 retain_until 按 90d 重算（AC-024-5）；原文已清理的 failed 任务重跑行为**待确认**（D-A10）。
+业务规则：仅 failed 可重跑，非 failed 409；requeue 后最终到达终态（AC-005-4）；重跑成功 retain_until 按 90d 重算（AC-024-5）；**原文已清理（保留期已过，messages=null）的 failed 任务重跑 → 409 invalid_state**，message 必须给可操作提示（Q-A2 已裁决）：「原文已清理（保留期已过），无法重跑；如需重新提交本次对话，请调用 POST /v1/add」。
 AC：005-4、024-5。
 
 ---
@@ -239,6 +243,14 @@ MCP 五工具（REQ-001 / AC-001-2，双传输 stdio + streamable HTTP 各 5/5�
 | POST /admin/tasks/{task_id}/rerun | — | rerun_task(task_id) | 同上 |
 
 MCP 工具数自检：add / search / get_core / forget / task_status = 5，治理类 0（AC-001-2）。stdio 薄代理转发到同一服务内部调用面（02 D3），双传输工具集合一致（AC-001-7）。
+
+**三个删除端点并列（D-A6 锐化）**——行为走同一 M10 实现，权限边界不同，实现时不得合并成一个：
+
+| 端点 | 角色 | 权限边界 | 三端映射 |
+|---|---|---|---|
+| DELETE /v1/memories/{memory_id} | 调用方 + 管理员 | **核心删除**（REQ-001 三端对等）：调用方限 Key 绑定 namespace + 传入 user_id/agent_id 作用域（跨作用域 404）；管理员可指定任一已声明作用域 | MCP forget(memory_id) / SDK delete() |
+| DELETE /v1/users/{user_id}/memories/{memory_id} | 调用方 + 管理员 | **用户维度删除**（REQ-014）：调用方代调传 path user_id，限 Key 绑定 namespace；跨 user 404 | 仅 SDK delete_user_memory()；MCP 不暴露 |
+| DELETE /admin/memories/{memory_id} | 仅管理员 | **治理删除**（REQ-013/017）：任意记忆，无 user/agent 作用域参数；调用方 Key 403 | 仅 SDK delete_memory()；MCP 不暴露 |
 
 ---
 
@@ -302,7 +314,7 @@ MCP 工具数自检：add / search / get_core / forget / task_status = 5，治�
 
 ## 5. 设计决定与待确认问题
 
-### 5.1 设计决定（需求未定义契约细节，按 Q3 先例在设计层补充，审核可否决）
+### 5.1 设计决定（2026-12-04 全部审核通过；D-A6 / D-A11 / D-A12 按审核意见锐化）
 
 | # | 决定 | 理由 |
 |---|---|---|
@@ -311,18 +323,20 @@ MCP 工具数自检：add / search / get_core / forget / task_status = 5，治�
 | D-A3 | 编辑（用户维度 + 治理）默认仅 active 可执行，其余状态 409 | 需求矩阵只定义 restore/delete/物理清理；编辑×状态未定义，取最保守口径 |
 | D-A4 | 补充 GET /admin/whoami 与 GET /admin/namespaces 两个只读端点 | 原型登录页（AC-013-4）与六维筛选选项来源必需；不新增业务功能（namespace 只读声明面） |
 | D-A5 | page_size 上限 100（设计护栏） | 默认 20 可配（AC-013-2）；上限防一次拉全库，需求未定义，实施期可配 |
-| D-A6 | 核心单条删除与用户维度删除为双表面同语义（均经 M10） | REQ-001 三端对等与 REQ-014 四操作各自要求覆盖面；行为单一实现不重复 |
+| D-A6（**锐化**） | **三个**删除端点并列：核心 DELETE /v1/memories/{id}（REQ-001 三端对等，调用方作用域强制）/ 用户维度 DELETE /v1/users/{uid}/memories/{id}（REQ-014 代调 path user_id）/ 治理 DELETE /admin/memories/{id}（仅管理员，任意记忆，调用方 403）。行为走同一 M10 实现，**权限边界不同，实现时不得合并成一个端点** | REQ-001 / REQ-014 / REQ-013 各自要求覆盖面；行为单一实现不重复规则；并列表见 §2.4 / §2.9 / §2.15 与 §3 |
 | D-A7 | MCP forget 片段分支无公共 HTTP 端点；≥2 命中返回工具结果候选列表（非错误），0 命中 not_found | REQ-001 对等边界（片段 forget 仅 MCP）；AC-001-6 三分支语义 |
 | D-A8 | search / get_core 用 GET，add 用 POST | 读无副作用（api_rules §2.3）；幂等键放请求体（§6.6） |
-| D-A11 | 治理列表 namespace 省略 = 全部已声明；state 省略 = 不过滤 | 管理员治理面与调用方默认检索语义区分；AC-016-4 约束的是调用方读路径 |
-| D-A12 | score 值域 [0,1]；降级路径 score 语义随 G6 声明 | 权重和 = 1（AC-008-4）；降级加权公式在 M12 设计声明（G6） |
+| D-A11（**锐化**） | 治理列表 namespace 省略 = 全部已声明。**state 参数非对称**：/v1/* 省略 = 默认仅 active、调用方显式传值 = 403（管理员显式传值 = 过滤）；/admin/memories 省略 = 不过滤（返回 active/superseded/archived/deleted 四态）、显式传值 = 过滤。非对称已写入 openapi 两处参数 description，**实现时不得统一成「都不过滤」或「都默认 active」** | 管理员治理面与调用方默认检索语义区分；AC-016-4 约束的是调用方读路径；治理面必须可见非 active（否则 restore/清理审计无从下手） |
+| D-A12（**锐化**） | score 值域 [0,1]；降级路径 score 语义随 G6 声明。**降级模式下 score 分量构成不同（缺语义相似项），不可与正常模式跨模式比较**；调用方用 score 做阈值过滤时降级期间结果会显著偏移；degraded 布尔标记用于告知调用方当前处于哪种模式。已写入 openapi 的 score / degraded 字段 description | 权重和 = 1（AC-008-4）；降级加权公式在 M12 设计声明（G6）；跨模式比较警示防止调用方误用 |
 
-### 5.2 待确认问题（需求未定义行为，先问后定）
+### 5.2 已裁决问题（2026-12-04）
 
-| # | 问题 | 倾向建议 | 影响 |
+| # | 问题 | 裁决 | 落地 |
 |---|---|---|---|
-| **Q-A1** | **批量治理**：REQ-001 / AC-017-1 提及「批量治理」，但无行为级定义（无 AC、无原型页面、无字段契约）。本版是否设计批量端点？ | 不设计（不得擅自增加未定义功能）；AC-017-1 的批量治理 403 判据由 /admin/* 前缀规则天然覆盖 | 端点集合；若需要则须先补行为定义 |
-| **Q-A2** | **原文已清理的 failed 任务重跑**：超过 7d 保留期 messages=NULL 后点击重跑，行为未定义（无原文无法提取）。 | 409 invalid_state（message「原文已清理，无法重跑」），避免产生必然 failed 的任务；备选：允许 requeue 由 worker 判不可重试 failed | POST /admin/tasks/{id}/rerun 的 409 分支；AC-005-5 只保证保留期内可重跑 |
+| **Q-A1** | 批量治理：REQ-001 / AC-017-1 提及但无行为级定义（无 AC、无原型页面、无字段契约） | **本版不设计批量端点**。理由：需求无行为级定义、无 AC、无原型，做了无法验收；403 判据已由 /admin/* 前缀规则覆盖 | 端点集合不含批量操作；如未来需要，先补行为定义再进契约变更 |
+| **Q-A2** | 原文已清理（超 7d 保留期，messages=null）的 failed 任务重跑 | **409 invalid_state**，且 message 必须给可操作提示：「原文已清理（保留期已过），无法重跑；如需重新提交本次对话，请调用 POST /v1/add」。理由：用户遇到 409 需要知道下一步做什么，只返回「状态不允许」没有价值 | openapi.yaml rerun description 与 InvalidState 响应说明已写入该 message 要求；§2.20 同步 |
+
+编号说明：D-A9 / D-A10 未占用——原拟这两号的问题即 Q-A1 / Q-A2，已转裁决记录；§5.1 设计决定共 10 项（D-A1~D-A8、D-A11、D-A12）。
 
 ---
 
