@@ -59,3 +59,4 @@
 8. **三端字段对等**：HTTP、MCP、SDK 的响应业务字段完全一致，序列化格式可不同。MCP 与 SDK 为映射层，不得新增或删减业务字段。
 9. **敏感信息**：任何响应不得回显完整的 API Key；日志中 Key 必须脱敏。
 10. **契约真相源**：`docs/04-api/openapi.yaml` 为设计期契约真相源（当前为最小占位骨架，接口设计阶段填充）；实施期从 FastAPI 导出 OpenAPI 后与该文件做一致性比对（后续加测试用例），禁止只改其一。
+11. **OpenAPI 语法锁定**：契约使用 OpenAPI 3.1.0（JSON Schema 2020-12）。禁止使用 3.0 专有写法：`nullable`、布尔型 `exclusiveMinimum`/`exclusiveMaximum`、单数 `example`；可空字段一律用 `type: [<type>, "null"]` 表达。理由：FastAPI 新版默认导出 3.1，与契约保持一致可减少实施期一致性比对的格式差异。
