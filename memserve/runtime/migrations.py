@@ -27,6 +27,9 @@ import re
 import sqlite3
 from pathlib import Path
 
+# v1 = 设计期基线（2026-12-04 冻结）：设计期无部署实例、无存量库，允许直接修订。
+# 闸：一旦存在任何部署实例（含测试机、演示机），此后所有变更必须新增版本号走
+# 增量迁移，禁止再修改已发布版本（database_rules.md §5、数据库设计文档 §9）。
 SCHEMA_VERSION = 1
 
 _M001 = [
