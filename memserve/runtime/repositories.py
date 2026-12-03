@@ -224,6 +224,66 @@ class MemoryRepo:
             conn.execute("DELETE FROM memories WHERE id = ?", (row["id"],))
         return True
 
+    # ---------- 关键词 / 片段匹配原语（T1.5，03 §5.2 / D6 / Q1） ----------
+
+    def keyword_search(self, namespace: str, user_id: str, agent_id: str,
+                       query: str, state: str | None = "active",
+                       limit: int | None = None) -> list[dict]:
+        """关键词通道召回（M12 消费）：作用域 + state 过滤在原语内强制。
+
+        双路径（03 §5.2）：
+        - query >= 3 字符：FTS5 trigram MATCH（引号包裹为字面子串语义，内部引号转义）；
+        - query < 3 字符：trigram 无法命中，**必须走 instr(content, ?) > 0 全扫兜底**
+          （万条规模毫秒级，D6 LIKE 兜底同路径）。
+        返回召回集（id 升序，确定性）；打分排序归 M11/M12，五维过滤中 type/tag 由 M12 施加。
+        """
+        _require_scope(namespace, user_id, agent_id)
+        if not isinstance(query, str) or not query:
+            raise ValueError(f"query 必须为非空字符串，实际={query!r}")
+        params: list = []
+        if len(query) >= 3:
+            escaped = '"' + query.replace('"', '""') + '"'
+            sql = (
+                f"SELECT {_MEMORY_COLS} FROM memories "
+                "WHERE id IN (SELECT rowid FROM memories_fts WHERE memories_fts MATCH ?) "
+                "AND namespace = ? AND user_id = ? AND agent_id = ?"
+            )
+            params.append(escaped)
+        else:
+            sql = (
+                f"SELECT {_MEMORY_COLS} FROM memories "
+                "WHERE instr(content, ?) > 0 AND namespace = ? AND user_id = ? AND agent_id = ?"
+            )
+            params.append(query)
+        params.extend([namespace, user_id, agent_id])
+        if state is not None:
+            sql += " AND state = ?"
+            params.append(state)
+        sql += " ORDER BY id"
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(limit)
+        rows = self._store.connection().execute(sql, params).fetchall()
+        return [_to_dict(r, _MEMORY_JSON) for r in rows]
+
+    def fragment_match(self, namespace: str, user_id: str, agent_id: str,
+                       fragment: str) -> list[dict]:
+        """forget 片段匹配原语（Q1 决议）：字面子串、仅限 active、限调用方 scope。
+
+        用 instr 精确子串语义（区分大小写），不走 trigram MATCH（避免分词器大小写
+        折叠边界）；0/1/≥2 三分支判定归 M10 forget 编排，本原语只返回命中集。
+        """
+        _require_scope(namespace, user_id, agent_id)
+        if not isinstance(fragment, str) or not fragment:
+            raise ValueError(f"fragment 必须为非空字符串，实际={fragment!r}")
+        rows = self._store.connection().execute(
+            f"SELECT {_MEMORY_COLS} FROM memories "
+            "WHERE instr(content, ?) > 0 AND namespace = ? AND user_id = ? AND agent_id = ? "
+            "AND state = 'active' ORDER BY id",
+            (fragment, namespace, user_id, agent_id),
+        ).fetchall()
+        return [_to_dict(r, _MEMORY_JSON) for r in rows]
+
 
 class TaskRepo:
     """任务实体读写原语（M03 写 / M04 系统面写 / M13 读）。"""

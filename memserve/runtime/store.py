@@ -78,6 +78,14 @@ class Store:
         """存储直连面（G7/G12）：同一 DB 文件只读连接，测试判据字段直读。
 
         调用方负责 close；只读连接不可写（SQLite URI mode=ro 强制）。
+
+        **边界（2026-12-04 补注）：本只读面仅限同进程内使用。**
+        WAL 模式下 mode=ro 需要 -shm 文件共享内存协调：同进程内主连接已持有 shm，
+        只读连接可正常工作；跨进程只读（无写入者持有 shm）会失败或读不到 WAL 中
+        未 checkpoint 的数据。跨进程场景须先由写入进程执行
+        PRAGMA wal_checkpoint(TRUNCATE)，或改用 immutable=1（后者读不到未
+        checkpoint 的 WAL 数据，且要求文件确实不再变化）。
+        G7/G12 存储直连判据本身是同进程内的，不需要跨进程；此注释防误用。
         """
         uri = self._db_path.as_uri() + "?mode=ro"
         conn = sqlite3.connect(uri, uri=True, timeout=5.0)
