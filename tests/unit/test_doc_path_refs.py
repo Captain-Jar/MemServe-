@@ -1,7 +1,7 @@
 """文档路径引用校验：引用的文件/目录必须真实存在。
 
-扫描范围：CLAUDE.md、docs/rules 与 docs/02-design 下的 Markdown、
-docs/04-api 下的 YAML、memserve 与 tests 下的全部 Python 源码，
+扫描范围：CLAUDE.md，docs/rules 与 docs/02-design 及 docs/05-plan 下的 Markdown，
+docs/04-api 下的 YAML，memserve 与 tests 下的全部 Python 源码，
 提取其中所有 docs/... 与 memserve/... 路径引用，以及根级容器三件套
 （Dockerfile / docker-compose.yml / .dockerignore，2026-12-04 选型 13 改判新增），
 断言对应路径存在，不存在则测试失败。
@@ -55,6 +55,7 @@ def _iter_source_files():
     yield REPO_ROOT / "CLAUDE.md"
     yield from sorted((REPO_ROOT / "docs" / "rules").glob("*.md"))
     yield from sorted((REPO_ROOT / "docs" / "02-design").glob("*.md"))
+    yield from sorted((REPO_ROOT / "docs" / "05-plan").glob("*.md"))
     yield from sorted((REPO_ROOT / "docs" / "04-api").glob("*.yaml"))
     yield from sorted((REPO_ROOT / "memserve").rglob("*.py"))
     yield from sorted((REPO_ROOT / "tests").rglob("*.py"))
