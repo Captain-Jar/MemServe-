@@ -1,8 +1,1411 @@
-# MemServe API 契约真相源 —— 设计期最小占位骨架，接口设计阶段填充。
-# 规则依据: docs/rules/api_rules.md §6.10 —— 实施期从 FastAPI 导出 OpenAPI 后
-# 与本文件做一致性比对（后续加测试用例），禁止只改其一。
+# MemServe API 契约真相源（设计期）。
+# 规则依据: docs/rules/api_rules.md §6（项目特异性约束优先）；§6.11 锁定 OpenAPI 3.1.0。
+# 实施期从 FastAPI 导出 OpenAPI 后与本文件做一致性比对，禁止只改其一。
+# 字段字典依据: docs/02-design/03-数据库设计.md（冻结）；行为依据: docs/需求文档.md v1.6（冻结）。
+# 说明文档与三端映射/AC 覆盖: docs/02-design/04-API接口设计.md。
 openapi: 3.1.0
 info:
   title: MemServe API
-  version: 0.0.0
-paths: {}
+  version: 0.1.0
+  description: >-
+    MemServe HTTP API 设计期契约。约定：时间一律 integer（Unix 毫秒 UTC）；
+    业务 ID 为 ULID（TEXT 26 字符定长）；成功响应 { data, request_id }，
+    失败响应 { error: { code, message, retryable }, request_id }；
+    /v1/* 调用方 Key 与管理员 Key 均可访问（按角色限制），/admin/* 仅管理员 Key（调用方 403）。
+    三端对等：MCP 五工具与 Python SDK 为映射层，业务字段不得增删，
+    对照表见 docs/02-design/04-API接口设计.md §3。
+servers:
+  - url: http://127.0.0.1:8000
+    description: 默认本地部署（端口可配置）
+security:
+  - bearerAuth: []
+tags:
+  - name: core
+    description: 核心操作（三端对等，REQ-001）
+  - name: user
+    description: 用户维度 API（REQ-014，调用方 Key 代调传 user_id）
+  - name: task
+    description: 任务状态查询（REQ-026，三端可用）
+  - name: admin
+    description: 管理端治理（REQ-013 / REQ-017，仅管理员 Key）
+paths:
+  /v1/add:
+    post:
+      tags: [core]
+      operationId: addMemory
+      summary: 提交对话片段，异步提取记忆
+      description: >-
+        同步受理 ≤500ms 返回 task_id + status=accepted（AC-002-1）；后台异步提取，
+        模型正常且未重试时 ≤30s 可检索（AC-002-2，整链性质）。
+        messages 数量 1..100（默认值可配置，AC-002-3）。
+        幂等：可选 idempotency_key（放请求体，不放 URL），保留期 7 天内同 key 重复提交
+        返回首次受理结果（AC-023-1/4）；content_hash 24h 窗口去重（AC-023-2/3）；
+        去重作用域 namespace+user_id+agent_id；同时命中以幂等键为准（REQ-023）。
+        namespace 省略取 Key 绑定值（AC-018-2）；调用方 Key 传入不一致 namespace → 403
+        且无任何读/写副作用（AC-018-1）。user_id 不校验真实性，非空且长度 ≤128（默认可配，AC-019-1）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRequest'
+      responses:
+        '200':
+          description: 受理成功（含幂等重放返回首次结果）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/search:
+    get:
+      tags: [core]
+      operationId: searchMemories
+      summary: 混合检索记忆
+      description: >-
+        语义 + 关键词双通道，综合分降序，返回 top_k 条（默认 10，合法 1..50，越界 400，AC-010-1）。
+        每条结果 6 字段 memory_id/content/type/importance/score/source_ref（AC-010-2、AC-001-8）。
+        默认仅 active；superseded 不出现（AC-006-3）。精确关键词命中不被纯语义漏掉（AC-010-3）。
+        五维过滤 namespace/user/agent/type/tag（AC-010-4）。
+        state 过滤仅管理员 Key 显式传参生效；调用方 Key 显式传 state → 403，
+        错误说明「state 过滤仅管理员 Key 可用」，不得静默忽略（AC-010-5）。
+        embedding 不可用或降级开关开 → 关键词+重要性+新鲜度排序，degraded=true；
+        恢复后下一请求 degraded=false，不粘滞（AC-012-1/2/3）。
+        作用域强制：跨 namespace / 跨 user 可见数 = 0（AC-016-4、AC-019-2）。
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+          description: 检索问句
+        - $ref: '#/components/parameters/UserIdQuery'
+        - $ref: '#/components/parameters/AgentIdQuery'
+        - $ref: '#/components/parameters/NamespaceQuery'
+        - name: top_k
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 10
+          description: 返回条数上限（默认值，可配置；AC-010-1）
+        - $ref: '#/components/parameters/TypeOptQuery'
+        - $ref: '#/components/parameters/TagOptQuery'
+        - $ref: '#/components/parameters/StateOptQuery'
+      responses:
+        '200':
+          description: 检索成功（空结果返回空数组；降级时 degraded=true）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/get_core:
+    get:
+      tags: [core]
+      operationId: getCore
+      summary: 获取核心记忆包（开场注入）
+      description: >-
+        按 user/agent 返回全部 active 身份/偏好 + importance ≥ 0.7（默认可配）项目背景；
+        conversation_conclusion 与非 active 不出现（AC-011-2）。
+        总 token 按实例配置 tokenizer 计数 ≤ 2000（默认可配），超预算按 importance 降序截断（AC-011-1）。
+        空记忆库返回 200 空包（AC-011-3）。作用域强制（AC-016-4、AC-019-2）。
+        条目字段为设计层补充（需求未定义核心包字段，见 04-API接口设计.md §5）。
+      parameters:
+        - $ref: '#/components/parameters/UserIdQuery'
+        - $ref: '#/components/parameters/AgentIdQuery'
+        - $ref: '#/components/parameters/NamespaceQuery'
+      responses:
+        '200':
+          description: 核心包（可为空）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CoreResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/memories/{memory_id}:
+    delete:
+      tags: [core]
+      operationId: deleteMemory
+      summary: 核心单条删除（软删，三端对等）
+      description: >-
+        核心 4 操作之一（AC-001-1）。软删 state=deleted，默认检索立即不可见（AC-009-3）；
+        保留期 7 天（默认可配）期满物理删除（REQ-009，M14 执行）。
+        动作×状态矩阵：仅 active → deleted（200）；superseded/archived/deleted → 409（AC-007-2）。
+        作用域强制：memory 不属于调用方 namespace+user_id+agent_id → 404（AC-019-2）。
+        与用户维度删除（DELETE /v1/users/{user_id}/memories/{memory_id}）同一语义，均经 M10 状态机。
+        MCP forget 的 memory_id 分支映射到本操作；原文片段分支为 MCP 独有能力（REQ-001，无公共 HTTP 端点）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+        - $ref: '#/components/parameters/UserIdQuery'
+        - $ref: '#/components/parameters/AgentIdQuery'
+        - $ref: '#/components/parameters/NamespaceQuery'
+      responses:
+        '200':
+          description: 删除成功，返回删除后记忆（state=deleted）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/tasks/{task_id}:
+    get:
+      tags: [task]
+      operationId: getTaskStatus
+      summary: 任务状态查询（REQ-026 七字段，三端可用）
+      description: >-
+        返回 status/retry_count/next_retry_at/error_type/created_at/lease_expires_at/last_error_at
+        共 7 字段，缺失数 = 0（AC-026-1）。不存在 → 404（AC-026-2）。
+        调用方 Key 仅可查自己 namespace 内任务，跨 namespace → 404（AC-026-3）；
+        管理员 Key 不受 namespace 限制（AC-017-1）。
+        重试期间始终可查（AC-002-4）；退避间隔以 last_error_at/next_retry_at 推算（AC-005-2）；
+        租约截止经 lease_expires_at 判定（AC-005-6）。MCP task_status 工具映射本操作。
+      parameters:
+        - $ref: '#/components/parameters/TaskIdPath'
+      responses:
+        '200':
+          description: 任务状态（恰 7 字段）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskStatusResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/users/{user_id}/memories:
+    get:
+      tags: [user]
+      operationId: listUserMemories
+      summary: 用户维度记忆列表
+      description: >-
+        用户维度 API 4 操作之一（AC-014-1），调用方 Key 代调传 user_id（REQ-014）。
+        默认仅 active；调用方 Key 显式传 state → 403（api_rules §6.5）。
+        跨 user 返回条数 = 0（AC-014-3、AC-019-2）；跨 namespace 不可见（AC-016-4）。
+        支持 agent_id/type/tag 过滤与分页。标签人工修改后 ≤1 个请求内按新标签命中（AC-015-2）。
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/NamespaceQuery'
+        - $ref: '#/components/parameters/AgentIdOptQuery'
+        - $ref: '#/components/parameters/TypeOptQuery'
+        - $ref: '#/components/parameters/TagOptQuery'
+        - $ref: '#/components/parameters/StateOptQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: 列表（可为空）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/users/{user_id}/memories/{memory_id}:
+    get:
+      tags: [user]
+      operationId: getUserMemory
+      summary: 用户维度单条获取
+      description: >-
+        用户维度 API 4 操作之一（AC-014-1）。返回 2.1 全字段（与管理员明细同构，
+        调用方获取本人记忆无权限差异，设计决定见 04-API接口设计.md §5）。
+        跨 user / 不存在 → 404，返回条数 = 0（AC-014-3）。
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/MemoryIdPath'
+        - $ref: '#/components/parameters/NamespaceQuery'
+      responses:
+        '200':
+          description: 记忆明细（2.1 全字段）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [user]
+      operationId: editUserMemory
+      summary: 用户维度编辑（白名单 content/importance/tags）
+      description: >-
+        用户维度 API 4 操作之一（AC-014-1）。编辑仅允许 content/importance/tags 三类字段，
+        编辑后 state 变化次数 = 0（AC-014-2）；白名单外字段 → 400。
+        默认仅 active 可编辑，其余状态 → 409（设计默认，需求未定义编辑×状态矩阵，见 04-API接口设计.md §5）。
+        跨 user / 不存在 → 404（AC-014-3）。
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/MemoryIdPath'
+        - $ref: '#/components/parameters/NamespaceQuery'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditRequest'
+      responses:
+        '200':
+          description: 编辑后记忆明细
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [user]
+      operationId: deleteUserMemory
+      summary: 用户维度删除（软删）
+      description: >-
+        用户维度 API 4 操作之一（AC-014-1）。与核心单条删除同一语义（M10 状态机）：
+        仅 active → deleted（200），其余状态 → 409（AC-007-2）；
+        软删后默认检索立即不可见（AC-009-3）；跨 user / 不存在 → 404（AC-014-3）。
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/MemoryIdPath'
+        - $ref: '#/components/parameters/NamespaceQuery'
+      responses:
+        '200':
+          description: 删除后记忆（state=deleted）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/whoami:
+    get:
+      tags: [admin]
+      operationId: whoami
+      summary: 管理员 Key 校验（控制台登录）
+      description: >-
+        控制台登录页校验入口（AC-013-4）：无 Key / 错误 Key / 已停用 Key → 401，
+        正确管理员 Key → 200。调用方 Key 访问 /admin/* → 403（AC-017-1）。
+        设计补充端点：原型登录页需要最小校验面，需求未定义独立登录接口（见 04-API接口设计.md §5）。
+      responses:
+        '200':
+          description: Key 合法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WhoamiResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/namespaces:
+    get:
+      tags: [admin]
+      operationId: listNamespaces
+      summary: 已声明 namespace 列表（只读）
+      description: >-
+        返回部署配置文件声明的 namespace 列表（REQ-018），供控制台筛选下拉。
+        本版不提供运行时创建/删除 namespace（需求「本版不做」#11）。
+        设计补充端点（控制台六维筛选需要选项来源，见 04-API接口设计.md §5）。
+      responses:
+        '200':
+          description: 已声明 namespace 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamespaceListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/memories:
+    get:
+      tags: [admin]
+      operationId: listMemories
+      summary: 治理列表（六维筛选 + 分页）
+      description: >-
+        支持 namespace/user/agent/type/tag/state 六维筛选，分页默认 20 条/页（默认可配），
+        筛选结果违规条数 = 0（AC-013-2）。仅管理员 Key（AC-017-1）。
+        namespace 省略时跨全部已声明 namespace（管理员治理面；调用方读路径的作用域强制见 /v1/*）。
+        state 省略时不过滤状态（治理面可见全部 4 态，与默认检索仅 active 区分）。
+      parameters:
+        - $ref: '#/components/parameters/NamespaceOptQuery'
+        - $ref: '#/components/parameters/UserIdOptQuery'
+        - $ref: '#/components/parameters/AgentIdOptQuery'
+        - $ref: '#/components/parameters/TypeOptQuery'
+        - $ref: '#/components/parameters/TagOptQuery'
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MemoryState'
+          description: 状态筛选（管理员治理面，省略不过滤）
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: 治理列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/memories/{memory_id}:
+    get:
+      tags: [admin]
+      operationId: getMemoryDetail
+      summary: 单条明细（2.1 全字段）
+      description: >-
+        按需求 2.1 全部字段返回（含 content_history/tags/last_seen_at/source_task_id/conflict_ref），
+        与原型 memory-detail.html 一致（Q3 决议，G13 设计层关闭）。仅管理员 Key（AC-017-1）。
+        不存在 → 404。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      responses:
+        '200':
+          description: 记忆明细（2.1 全字段 + state_changed_at）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [admin]
+      operationId: editMemory
+      summary: 治理编辑（白名单 content/importance/tags）
+      description: >-
+        控制台单条编辑（AC-013-1）。白名单与用户维度编辑一致（content/importance/tags，AC-014-2 语义），
+        state 不经编辑变更（流转走 restore/delete 端点，M10 唯一状态机）。
+        默认仅 active 可编辑，其余状态 → 409（设计默认，见 04-API接口设计.md §5）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditRequest'
+      responses:
+        '200':
+          description: 编辑后记忆明细
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [admin]
+      operationId: deleteMemoryAdmin
+      summary: 治理删除（软删）
+      description: >-
+        控制台删除（AC-013-1）。动作×状态矩阵：仅 active → deleted（200），
+        superseded/archived/deleted → 409（AC-007-2）。软删后默认检索立即不可见（AC-009-3），
+        保留期 7 天期满物理删除（REQ-009）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      responses:
+        '200':
+          description: 删除后记忆（state=deleted）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/memories/{memory_id}/restore:
+    post:
+      tags: [admin]
+      operationId: restoreMemory
+      summary: 恢复（superseded/archived → active）
+      description: >-
+        动作×状态矩阵（AC-007-2）：superseded → active（200）、archived → active（200）、
+        active → 409、deleted → 409 且 state 保持 deleted（AC-007-4）。
+        恢复后默认 search 可命中（AC-007-3）；向量与 FTS 行从未删除，无需重建（03-数据库设计 §3.3）。
+        「恢复」是动作不是状态值（REQ-007）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      responses:
+        '200':
+          description: 恢复后记忆（state=active）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemoryDetailResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/memories/{memory_id}/source:
+    get:
+      tags: [admin]
+      operationId: getMemorySource
+      summary: 来源追溯（保留期原文 / 过期标记）
+      description: >-
+        取文路径「记忆 → source_task_id → 任务 messages 原文」（AC-003-4）。
+        保留期内：返回原文 messages 与 source_ref，溯源展示成功率 100%（AC-013-3）。
+        原文已过期：messages=null、expired=true、source_ref.resolvable=false，
+        展示「原文已过期」标记率 100%，返回已过期原文内容条数 = 0（AC-024-4、AC-013-3）。
+        任务记录永久保留，source_task_id 始终可解析（AC-024-6）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      responses:
+        '200':
+          description: 溯源结果（过期时 messages=null + expired=true）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SourceResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/memories/{memory_id}/conflicts:
+    get:
+      tags: [admin]
+      operationId: getMemoryConflicts
+      summary: 冲突链审查（四要素 + 链节点）
+      description: >-
+        返回该记忆所在冲突链的全部记录，每条含新记忆 ID/旧记忆 ID/裁决依据 source_ref/裁决时间
+        四要素，缺一即不合格（AC-006-2）；展示成功率 100%（AC-013-5）。
+        链节点含已物理清理记忆的历史引用（purged=true，content/state 为 null；
+        冲突链记录永久保留，03-数据库设计 §8.2 D-4）。合并路径不产生冲突链（AC-004-3）。
+      parameters:
+        - $ref: '#/components/parameters/MemoryIdPath'
+      responses:
+        '200':
+          description: 冲突链（无冲突时 records 为空数组）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictChainResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/tasks:
+    get:
+      tags: [admin]
+      operationId: listTasks
+      summary: 任务列表（失败任务页）
+      description: >-
+        控制台失败任务列表（AC-005-4 重跑入口的前置列表；AC-013-1）。
+        支持 status/namespace/user_id/agent_id 过滤与分页；默认按 created_at 降序。
+        任务记录永久保留（REQ-024）；messages 原文不在列表返回（溯源走 source 端点）。
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TaskState'
+          description: 任务状态筛选（失败任务页传 failed）
+        - $ref: '#/components/parameters/NamespaceOptQuery'
+        - $ref: '#/components/parameters/UserIdOptQuery'
+        - $ref: '#/components/parameters/AgentIdOptQuery'
+        - $ref: '#/components/parameters/PageQuery'
+        - $ref: '#/components/parameters/PageSizeQuery'
+      responses:
+        '200':
+          description: 任务列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaskListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /admin/tasks/{task_id}/rerun:
+    post:
+      tags: [admin]
+      operationId: rerunTask
+      summary: 失败任务重跑（requeue）
+      description: >-
+        仅 failed 可重跑：requeue 置 pending（AC-005-4），最终到达 extracted 或 failed；
+        非 failed → 409（invalid_state）。重跑成功变 extracted 后 retain_until 按 90 天重算（AC-024-5）。
+        failed 原文保留 ≥7 天供重跑（AC-005-5）；原文已清理的 failed 任务重跑行为见 04-API接口设计.md §5（待确认）。
+        仅管理员 Key（AC-017-1）。
+      parameters:
+        - $ref: '#/components/parameters/TaskIdPath'
+      responses:
+        '200':
+          description: 已重新入队（status=pending）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RerunResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidState'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: >-
+        两级 Key（管理员/调用方），Authorization: Bearer <key>（api_rules §6.3）。
+        任何响应不得回显完整 Key；日志脱敏（§6.9）。无 Key/伪造/已停用 → 401（AC-017-2）。
+  parameters:
+    MemoryIdPath:
+      name: memory_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Ulid'
+      description: 记忆业务 ID（ULID）
+    TaskIdPath:
+      name: task_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Ulid'
+      description: 任务业务 ID（ULID）
+    UserIdPath:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      description: 终端用户 ID（长度上限默认值，可配置；不校验真实性，REQ-019）
+    UserIdQuery:
+      name: user_id
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      description: 终端用户 ID（作用域强制；长度上限默认值可配置，AC-019-1）
+    AgentIdQuery:
+      name: agent_id
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+      description: Agent ID（必填非空，数据库设计 Q3 决议）
+    NamespaceQuery:
+      name: namespace
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: >-
+        调用方 Key 省略取绑定值（AC-018-2），传入不一致 → 403 且无副作用（AC-018-1）；
+        管理员 Key 可指定任一已声明 namespace（AC-018-3）。
+    NamespaceOptQuery:
+      name: namespace
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: namespace 筛选（管理员治理面，省略不过滤）
+    UserIdOptQuery:
+      name: user_id
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      description: user_id 筛选（管理员治理面）
+    AgentIdOptQuery:
+      name: agent_id
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: agent_id 筛选
+    TypeOptQuery:
+      name: type
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/MemoryType'
+      description: 记忆类型过滤（AC-010-4）
+    TagOptQuery:
+      name: tag
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+      description: 标签过滤（单标签精确匹配；AC-010-4、AC-015-2）
+    StateOptQuery:
+      name: state
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/MemoryState'
+      description: >-
+        状态过滤，仅管理员 Key 显式传参生效；调用方 Key 显式传 state → 403
+        并说明「state 过滤仅管理员 Key 可用」（AC-010-5，api_rules §6.5）。
+    PageQuery:
+      name: page
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: 页码（1 起）
+    PageSizeQuery:
+      name: page_size
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: 每页条数（默认 20，可配置；上限 100 为设计护栏，见 04-API接口设计.md §5）
+  responses:
+    BadRequest:
+      description: 参数错误（code=invalid_argument，retryable=false）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: 无 Key / 伪造 Key / 已停用 Key（code=unauthorized，retryable=false；AC-017-2）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: >-
+        权限不足（code=forbidden，retryable=false）：调用方 Key 访问 /admin/*（AC-017-1）、
+        namespace 不一致（AC-018-1）、调用方显式传 state（AC-010-5，message 含
+        「state 过滤仅管理员 Key 可用」）。
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: 资源不存在或不在调用方作用域内（code=not_found，retryable=false；AC-026-2/3、AC-014-3）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InvalidState:
+      description: 动作×状态矩阵不允许（code=invalid_state，retryable=false；AC-007-2/4）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: 限流（code=rate_limited，retryable=true）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: 服务端错误（code=internal，retryable=true；5xx 口径，api_rules §6.7）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    Ulid:
+      type: string
+      minLength: 26
+      maxLength: 26
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+      description: ULID 业务 ID（Crockford Base32，48 位毫秒时间戳 + 80 位随机数；数据库设计 §2 通用约定）
+    MemoryType:
+      type: string
+      enum: [preference_identity, project_context, conversation_conclusion]
+      description: 记忆类型（需求 1.4；AC-003-3）
+    MemoryState:
+      type: string
+      enum: [active, superseded, archived, deleted]
+      description: 记忆状态（唯一状态机，REQ-007；AC-007-1）
+    TaskState:
+      type: string
+      enum: [pending, running, extracted, failed]
+      description: 任务状态（需求 2.4）
+    ErrorType:
+      type: string
+      enum: [timeout, http_429, http_5xx, http_400, content_violation]
+      description: >-
+        任务错误分类存储码（REQ-005 五类：超时/429/5xx/400 参数错/内容违规；
+        03-数据库设计 §2.7）。
+    ErrorCode:
+      type: string
+      enum: [invalid_argument, unauthorized, forbidden, not_found, invalid_state, rate_limited, internal]
+      description: 稳定机器可读错误码（api_rules §6.2）
+    Message:
+      type: object
+      required: [role, text]
+      additionalProperties: false
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+          description: 消息角色（03-数据库设计 §8.2 D-10；扩展留后续契约变更）
+        text:
+          type: string
+          description: 消息原文
+    SourceRef:
+      type: object
+      required: [session_id, message_locator, snippet, resolvable, expired_at]
+      properties:
+        session_id:
+          $ref: '#/components/schemas/Ulid'
+          description: 会话 ID = 受理任务 task_id（数据库设计 Q2 决议）
+        message_locator:
+          type: string
+          pattern: '^msg\[[0-9]+\]$'
+          description: messages 数组 0 基下标定位（原型 msg[0] 形态）
+        snippet:
+          type: [string, 'null']
+          description: 原文片段；期满后为 null（AC-024-4 已过期原文返回条数=0）
+        resolvable:
+          type: boolean
+          description: 保留期内 true；期满 false（AC-024-3）
+        expired_at:
+          type: [integer, 'null']
+          description: 过期时刻（Unix 毫秒）；未过期 null
+    ConflictRef:
+      type: [object, 'null']
+      description: 冲突链引用（被谁替换/替换了谁）；无冲突为 null
+      properties:
+        supersedes:
+          $ref: '#/components/schemas/Ulid'
+          description: 本记忆替换的旧记忆 ID
+        superseded_by:
+          $ref: '#/components/schemas/Ulid'
+          description: 替换本记忆的新记忆 ID
+    MemoryDetail:
+      type: object
+      description: 记忆明细（需求 2.1 全字段 + state_changed_at；Q3 决议）
+      required:
+        [memory_id, namespace, user_id, agent_id, type, content, content_history,
+         importance, tags, state, state_changed_at, source_ref, source_task_id,
+         created_at, last_seen_at, conflict_ref]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        namespace:
+          type: string
+        user_id:
+          type: string
+        agent_id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MemoryType'
+        content:
+          type: string
+        content_history:
+          type: array
+          items:
+            type: string
+          description: 历次合并保留的旧内容（AC-004-2）
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        tags:
+          type: array
+          items:
+            type: string
+        state:
+          $ref: '#/components/schemas/MemoryState'
+        state_changed_at:
+          type: integer
+          description: 最近状态流转时刻（Unix 毫秒；保留期计时起点，03-数据库设计 §2.1）
+        source_ref:
+          $ref: '#/components/schemas/SourceRef'
+        source_task_id:
+          $ref: '#/components/schemas/Ulid'
+          description: 生成该记忆的提取任务 ID（AC-003-4 取文路径）
+        created_at:
+          type: integer
+          description: 创建时间（Unix 毫秒 UTC）
+        last_seen_at:
+          type: integer
+          description: 最近合并刷新时间（Unix 毫秒；仅合并刷新，03-数据库设计 §8.2 D-5）
+        conflict_ref:
+          $ref: '#/components/schemas/ConflictRef'
+    MemorySummary:
+      type: object
+      description: 列表项（治理列表 / 用户维度列表）
+      required:
+        [memory_id, namespace, user_id, agent_id, type, content, importance,
+         tags, state, created_at, last_seen_at]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        namespace:
+          type: string
+        user_id:
+          type: string
+        agent_id:
+          type: string
+        type:
+          $ref: '#/components/schemas/MemoryType'
+        content:
+          type: string
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        tags:
+          type: array
+          items:
+            type: string
+        state:
+          $ref: '#/components/schemas/MemoryState'
+        created_at:
+          type: integer
+        last_seen_at:
+          type: integer
+    SearchResultItem:
+      type: object
+      description: search 结果 6 字段（AC-010-2、AC-001-8，三端对等）
+      required: [memory_id, content, type, importance, score, source_ref]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        content:
+          type: string
+        type:
+          $ref: '#/components/schemas/MemoryType'
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        score:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 综合分 = 语义×w1 + 重要性×w2 + 新鲜度×w3（REQ-008；降级路径无权重语义见 AC-012）
+        source_ref:
+          $ref: '#/components/schemas/SourceRef'
+    CoreMemoryItem:
+      type: object
+      description: 核心包条目（设计层补充字段集，见 04-API接口设计.md §5）
+      required: [memory_id, content, type, importance, source_ref]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        content:
+          type: string
+        type:
+          $ref: '#/components/schemas/MemoryType'
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        source_ref:
+          $ref: '#/components/schemas/SourceRef'
+    ConflictRecord:
+      type: object
+      description: 冲突链记录（需求 2.2 四要素，AC-006-2）
+      required: [record_id, new_memory_id, old_memory_id, basis_source_ref, decided_at]
+      properties:
+        record_id:
+          $ref: '#/components/schemas/Ulid'
+        new_memory_id:
+          $ref: '#/components/schemas/Ulid'
+        old_memory_id:
+          $ref: '#/components/schemas/Ulid'
+        basis_source_ref:
+          $ref: '#/components/schemas/SourceRef'
+          description: 裁决依据（裁决时快照）
+        decided_at:
+          type: integer
+          description: 裁决时间（Unix 毫秒）
+    RelatedMemory:
+      type: object
+      description: 冲突链节点摘要；已物理清理的节点 purged=true、state/content 为 null
+      required: [memory_id, state, content, purged]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        state:
+          type: [string, 'null']
+          enum: [active, superseded, archived, deleted, null]
+        content:
+          type: [string, 'null']
+        purged:
+          type: boolean
+    TaskStatusData:
+      type: object
+      description: REQ-026 七字段（恰 7 字段，AC-026-1）
+      required: [status, retry_count, next_retry_at, error_type, created_at, lease_expires_at, last_error_at]
+      properties:
+        status:
+          $ref: '#/components/schemas/TaskState'
+        retry_count:
+          type: integer
+          minimum: 0
+        next_retry_at:
+          type: [integer, 'null']
+          description: 下次重试时间（Unix 毫秒）；非退避等待为 null
+        error_type:
+          type: [string, 'null']
+          enum: [timeout, http_429, http_5xx, http_400, content_violation, null]
+        created_at:
+          type: integer
+        lease_expires_at:
+          type: [integer, 'null']
+          description: running 租约截止（Unix 毫秒）；非 running 为 null
+        last_error_at:
+          type: [integer, 'null']
+          description: 最近失败时刻（Unix 毫秒）；无失败为 null
+    TaskSummary:
+      type: object
+      description: 任务列表项（不含 messages 原文）
+      required:
+        [task_id, namespace, user_id, agent_id, status, retry_count,
+         error_type, last_error_at, created_at, retain_until]
+      properties:
+        task_id:
+          $ref: '#/components/schemas/Ulid'
+        namespace:
+          type: string
+        user_id:
+          type: string
+        agent_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/TaskState'
+        retry_count:
+          type: integer
+          minimum: 0
+        error_type:
+          type: [string, 'null']
+          enum: [timeout, http_429, http_5xx, http_400, content_violation, null]
+        last_error_at:
+          type: [integer, 'null']
+        created_at:
+          type: integer
+        retain_until:
+          type: [integer, 'null']
+          description: 原文保留截止（Unix 毫秒）；非终态为 null
+    Pagination:
+      type: object
+      required: [page, page_size, total]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        page_size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+          description: 符合筛选的总条数
+    AddRequest:
+      type: object
+      required: [messages, user_id, agent_id]
+      additionalProperties: false
+      properties:
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+          minItems: 1
+          maxItems: 100
+          description: 单段会话消息数组（1..100，默认值可配置，AC-002-3；不支持一次混传多段会话）
+        user_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 终端用户 ID（长度上限默认值可配置；不校验真实性，AC-019-1）
+        agent_id:
+          type: string
+          minLength: 1
+          description: Agent ID（必填非空，数据库设计 Q3 决议）
+        namespace:
+          type: string
+          minLength: 1
+          description: 省略取 Key 绑定值；调用方传入不一致 → 403 无副作用（AC-018-1/2）
+        idempotency_key:
+          type: string
+          minLength: 1
+          description: 可选幂等键（放请求体，不放 URL；保留期 7 天默认可配，REQ-023）
+    AddData:
+      type: object
+      required: [task_id, status]
+      properties:
+        task_id:
+          $ref: '#/components/schemas/Ulid'
+        status:
+          type: string
+          enum: [accepted]
+          description: 受理状态（AC-002-1、AC-001-3）
+    SearchData:
+      type: object
+      required: [results, degraded]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResultItem'
+          description: 综合分降序，≤ top_k 条
+        degraded:
+          type: boolean
+          description: 降级标记（AC-012-1/2/3，不粘滞）
+    CoreData:
+      type: object
+      required: [memories, token_count]
+      properties:
+        memories:
+          type: array
+          items:
+            $ref: '#/components/schemas/CoreMemoryItem'
+        token_count:
+          type: integer
+          minimum: 0
+          description: 核心包总 token（实例 tokenizer 计数，≤2000 默认可配，AC-011-1）
+    MemoryListData:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemorySummary'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    TaskListData:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskSummary'
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    SourceData:
+      type: object
+      required: [memory_id, source_ref, source_task_id, task_status, retain_until, messages, expired]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        source_ref:
+          $ref: '#/components/schemas/SourceRef'
+        source_task_id:
+          $ref: '#/components/schemas/Ulid'
+        task_status:
+          $ref: '#/components/schemas/TaskState'
+        retain_until:
+          type: [integer, 'null']
+        messages:
+          type: [array, 'null']
+          items:
+            $ref: '#/components/schemas/Message'
+          description: 保留期内返回原文；已过期为 null（AC-024-4 返回已过期原文条数=0）
+        expired:
+          type: boolean
+          description: 原文已过期标记（AC-013-3 / AC-024-4）
+    ConflictChainData:
+      type: object
+      required: [memory_id, records, related_memories]
+      properties:
+        memory_id:
+          $ref: '#/components/schemas/Ulid'
+        records:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConflictRecord'
+          description: 按 decided_at 升序（时间线）
+        related_memories:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedMemory'
+    EditRequest:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: 编辑白名单（仅 content/importance/tags；AC-014-2）；至少传 1 个字段
+      properties:
+        content:
+          type: string
+          minLength: 1
+        importance:
+          type: number
+          minimum: 0
+          maximum: 1
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+          description: 整体替换标签数组（人工增删改经 M10；去重）
+    RerunData:
+      type: object
+      required: [task_id, status]
+      properties:
+        task_id:
+          $ref: '#/components/schemas/Ulid'
+        status:
+          type: string
+          enum: [pending]
+          description: requeue 后状态（AC-005-4）
+    WhoamiData:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [admin]
+    NamespaceListData:
+      type: object
+      required: [namespaces]
+      properties:
+        namespaces:
+          type: array
+          items:
+            type: string
+          description: 部署配置声明的 namespace（REQ-018）
+    ErrorObject:
+      type: object
+      required: [code, message, retryable]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+          description: 人类可读说明（不泄露内部实现细节；state 403 须含「state 过滤仅管理员 Key 可用」）
+        retryable:
+          type: boolean
+          description: 超时/429/5xx → true；400/401/403/404/409 → false（api_rules §6.7）
+    ErrorResponse:
+      type: object
+      required: [error, request_id]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorObject'
+        request_id:
+          type: string
+          description: 与日志 request_id 一致（api_rules §6.2）
+    AddResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/AddData'
+        request_id:
+          type: string
+    SearchResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/SearchData'
+        request_id:
+          type: string
+    CoreResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/CoreData'
+        request_id:
+          type: string
+    MemoryDetailResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/MemoryDetail'
+        request_id:
+          type: string
+    MemoryListResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/MemoryListData'
+        request_id:
+          type: string
+    TaskStatusResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/TaskStatusData'
+        request_id:
+          type: string
+    TaskListResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/TaskListData'
+        request_id:
+          type: string
+    SourceResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/SourceData'
+        request_id:
+          type: string
+    ConflictChainResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/ConflictChainData'
+        request_id:
+          type: string
+    RerunResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/RerunData'
+        request_id:
+          type: string
+    WhoamiResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/WhoamiData'
+        request_id:
+          type: string
+    NamespaceListResponse:
+      type: object
+      required: [data, request_id]
+      properties:
+        data:
+          $ref: '#/components/schemas/NamespaceListData'
+        request_id:
+          type: string
