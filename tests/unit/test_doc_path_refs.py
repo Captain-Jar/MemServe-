@@ -2,7 +2,9 @@
 
 扫描范围：CLAUDE.md、docs/rules 与 docs/02-design 下的 Markdown、
 docs/04-api 下的 YAML、memserve 与 tests 下的全部 Python 源码，
-提取其中所有 docs/... 与 memserve/... 路径引用，断言对应路径存在，不存在则测试失败。
+提取其中所有 docs/... 与 memserve/... 路径引用，以及根级容器三件套
+（Dockerfile / docker-compose.yml / .dockerignore，2026-12-04 选型 13 改判新增），
+断言对应路径存在，不存在则测试失败。
 目的：把路径笔误与文档移动后的失效引用拦在测试阶段
 （如 api-rules.md vs api_rules.md，同类错误已发生两次；
 2026-12-04 需求三件套移入 docs/02-design 并统一 00- 前缀），不依赖人工检查。
@@ -27,6 +29,12 @@ _PATH_RE = re.compile(
     r"(?<![A-Za-z0-9_/])((?:docs|memserve)/[^\s`'\"()（）<>{}|,，。；;：:]+)"
 )
 
+# 根级容器三件套（2026-12-04 选型 13 改判：Docker 为第一形态，见 02 §5 D9）；
+# 精确字面匹配，前后不得紧跟路径/标识符字符，避免误匹配子串
+_ROOT_FILE_RE = re.compile(
+    r"(?<![A-Za-z0-9_./-])(Dockerfile|docker-compose\.yml|\.dockerignore)(?![A-Za-z0-9_./-])"
+)
+
 # 计划中路径：设计文档定义的目标结构，尚未实施（2026-12-04 经确认采用白名单豁免）。
 # 实施落地后必须移除对应条目，否则 test_planned_paths_not_yet_exist 失败。
 PLANNED_PATHS = {
@@ -37,6 +45,9 @@ PLANNED_PATHS = {
     "memserve/memory",    # 记忆域（M07~M11/M14）
     "memserve/retrieval", # 读取侧（M12/M13）
     "memserve/eval",      # 离线工具链（M18）
+    "Dockerfile",         # 统一镜像（02 §5 D9），骨架阶段创建
+    "docker-compose.yml", # 单服务 compose：挂载策略 + 内存限制（02 §5 D9），骨架阶段创建
+    ".dockerignore",      # 构建上下文排除（02 §5 D9），骨架阶段创建
 }
 
 
@@ -57,6 +68,9 @@ def _extract_refs(text):
         if "*" in ref:
             continue  # glob 模式（如 docs/rules/*.md）不是具体路径引用
         refs.add(ref)
+    # 根级容器三件套引用（Dockerfile / docker-compose.yml / .dockerignore）
+    for match in _ROOT_FILE_RE.finditer(text):
+        refs.add(match.group(1))
     return refs
 
 
