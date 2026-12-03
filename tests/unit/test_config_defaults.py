@@ -261,6 +261,39 @@ def test_admin_and_caller_key_env_override(tmp_path, monkeypatch):
     assert callers[0].namespace == "default"
 
 
+def test_caller_key_env_single_override(tmp_path, monkeypatch):
+    """恰有 1 个 caller 条目时环境变量覆盖（快速试跑场景，2026-12-04 裁决）。"""
+    toml_file = tmp_path / "one.toml"
+    toml_file.write_text(
+        '[[keys]]\nkey = "toml-caller"\nrole = "caller"\nnamespace = "default"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMSERVE_CALLER_KEY", "env-caller")
+    cfg = load_config(toml_file)
+    assert cfg.keys[0].key == "env-caller"
+    assert cfg.keys[0].namespace == "default"
+
+
+def test_caller_key_env_multi_fail_fast(tmp_path, monkeypatch):
+    """多个 caller 条目 + 环境变量 → 拒绝启动，报错写明数量与指引（不静默覆盖第一个）。"""
+    toml_file = tmp_path / "multi.toml"
+    toml_file.write_text(
+        '[[keys]]\nkey = "c1"\nrole = "caller"\nnamespace = "default"\n'
+        '[[keys]]\nkey = "c2"\nrole = "caller"\nnamespace = "default"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMSERVE_CALLER_KEY", "env-caller")
+    with pytest.raises(ConfigError) as exc_info:
+        load_config(toml_file)
+    msg = str(exc_info.value)
+    assert "声明了 2 个 caller Key" in msg
+    assert "无法确定覆盖哪一个" in msg
+    assert "多 Key 场景请仅使用 toml" in msg
+    # 未设环境变量时多 Key 正常加载（多 Key 属生产场景，toml 更清晰）
+    monkeypatch.delenv("MEMSERVE_CALLER_KEY")
+    assert len(load_config(toml_file).keys) == 2
+
+
 def test_error_message_names_item_expected_actual(tmp_path):
     """校验失败必须指出哪一项、期望什么、实际是什么。"""
     bad = tmp_path / "bad.toml"

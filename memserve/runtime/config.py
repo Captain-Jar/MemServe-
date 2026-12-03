@@ -7,8 +7,10 @@
     MEMSERVE_LLM_API_KEY       → llm.api_key
     MEMSERVE_EMBEDDING_API_KEY → embedding.api_key
     MEMSERVE_ADMIN_KEY         → 覆盖全部 role=admin 条目的 key；无 admin 条目则新建
-    MEMSERVE_CALLER_KEY        → 覆盖首个 role=caller 条目的 key；无 caller 条目则新建
-                                 （绑定首个已声明 namespace）
+    MEMSERVE_CALLER_KEY        → toml 恰有 1 个 caller 条目时覆盖其 key（快速试跑场景）；
+                                 无 caller 条目则新建（绑定首个已声明 namespace）；
+                                 toml 声明多个 caller 条目时 **fail-fast 拒绝启动**
+                                 （2026-12-04 裁决：静默覆盖第一个是魔法行为，多 Key 场景仅用 toml）
   仅非空环境变量生效。
 - 内部开关（internal 命名空间）与业务配置分开，不计入 33 项（01 Q2 / 03 §10.3 口径）。
 - 校验失败抛 ConfigError，逐条指出「哪一项、期望什么、实际是什么」，不笼统报配置错误。
@@ -273,6 +275,12 @@ def _apply_env_overrides(raw: dict) -> dict:
     if caller_key:
         keys = raw.setdefault("keys", [])
         callers = [k for k in keys if k.get("role") == "caller"]
+        if len(callers) > 1:
+            # fail-fast：多 Key 属生产场景，环境变量无法确定覆盖哪一个，静默覆盖第一个是魔法行为
+            raise ConfigError(
+                f"toml 中声明了 {len(callers)} 个 caller Key，环境变量无法确定覆盖哪一个；"
+                "多 Key 场景请仅使用 toml"
+            )
         if callers:
             callers[0]["key"] = caller_key
         else:

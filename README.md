@@ -71,6 +71,12 @@
 - compose 内存上限 **2g**（`mem_limit` / `deploy.resources.limits.memory`）：服务内存泄漏时容器被 OOM kill 而非拖垮 Windows。
 - `.wslconfig` 封顶 WSL2 整体 **4GB / 4 核 / swap 2GB**：开发机 15.7 GB 需同时运行 PyCharm、浏览器、Claude Code。
 
+## 配置（memserve.toml）
+
+复制 `memserve.toml.example` 为 `memserve.toml` 后**必须先填写 admin 与 caller[*] 的 key**，否则启动 fail-fast；模板中的空字符串是有意为之，用于阻止未配置就启动。
+
+敏感项支持环境变量覆盖（优先级 env > toml > 默认值）：`MEMSERVE_LLM_API_KEY` / `MEMSERVE_EMBEDDING_API_KEY` / `MEMSERVE_ADMIN_KEY` / `MEMSERVE_CALLER_KEY`。其中 `MEMSERVE_CALLER_KEY` 仅在 toml 恰有 1 个 caller Key 时覆盖（快速试跑）；**声明了多个 caller Key 时设置该环境变量会拒绝启动**——环境变量无法确定覆盖哪一个，多 Key 场景请仅使用 toml。
+
 ## 裸机部署形态（可选交付）
 
 ```bash
