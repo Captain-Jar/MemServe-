@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>失败任务 · MemServe 开发者控制台</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="failed">
+  <div class="layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>失败任务列表</h1>
+          <div class="crumb">failed 任务可重跑（AC-005-4）· 原文保留 7 天供重跑（AC-005-5）</div>
+        </div>
+        <span class="admin-chip">管理员 Key 已鉴权</span>
+      </header>
+      <div class="card">
+        <div id="failed-wrap"></div>
+        <div class="note">重跑后任务回退 pending 重新入队（2.4 状态机：failed ─重跑─▶ pending）。原型中重跑仅内存态变更 + 提示，刷新页面还原 mock 数据。</div>
+      </div>
+    </main>
+  </div>
+  <div id="toast-root"></div>
+  <script src="assets/mock-data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · MemServe 开发者控制台</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="login">
+  <div class="login-wrap">
+    <div class="login-card">
+      <div class="logo">MemServe</div>
+      <div class="sub">开发者 Web 控制台 · 管理员登录（REQ-013 / AC-013-4）</div>
+      <form id="login-form">
+        <label for="key-input">管理员 Key</label>
+        <input type="password" id="key-input" placeholder="请输入管理员 Key" autocomplete="off">
+        <div class="login-err" id="login-err"></div>
+        <button type="submit" class="btn primary">登录</button>
+      </form>
+      <div class="login-hint">
+        原型演示 Key：<code>ms-admin-demo-2026</code><br>
+        无 Key / 错误 Key 将提示 401（AC-013-4）。本页为纯前端 mock 校验，不发起任何网络请求。
+      </div>
+    </div>
+  </div>
+  <div id="toast-root"></div>
+  <script src="assets/mock-data.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
