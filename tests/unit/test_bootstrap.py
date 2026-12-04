@@ -212,6 +212,57 @@ def test_recovery_hook_registry():
         bootstrap.register_recovery_hook(None)  # 复位，避免污染其他测试
 
 
+def test_startup_recovery_before_listening(tmp_path, monkeypatch):
+    """AC-005-1 锚点：默认钩子（M04/T2.4）在开始监听**之前**无条件回收 running。
+
+    以 monkeypatch 截获 uvicorn.Server.run（监听入口），在监听时刻直读 DB 断言
+    预置的 running 任务已回退 pending。
+    """
+    import sqlite3
+
+    data_dir = tmp_path / "data"
+    cfg_path = tmp_path / "memserve.toml"
+    cfg_path.write_text(
+        "[server]\n"
+        f'data_dir = "{str(data_dir).replace(chr(92), "/")}"\n'
+        '[llm]\nbase_url = "https://llm.example/v1"\napi_key = "k"\nmodel = "m"\n'
+        '[embedding]\nbase_url = "https://emb.example/v1"\napi_key = "k"\nmodel = "m"\ndim = 4\n'
+        "[test]\ntime_injection = true\n",
+        encoding="utf-8",
+    )
+    clock = FakeClock(start_ms=1_700_000_000_000)
+    s = Store(data_dir / "memserve.db")
+    tid = new_ulid(clock)
+    TaskRepo(s).insert_task(
+        task_id=tid, namespace="ns", user_id="u", agent_id="a", content_hash="0" * 64,
+        created_at=clock.now_ms(), messages=[{"role": "user", "text": "x"}], status="running",
+    )
+    TaskRepo(s).update_task(tid, {"lease_expires_at": clock.now_ms() + 300_000})
+    s.close()
+
+    captured = {}
+
+    def fake_run(self):
+        conn = sqlite3.connect(data_dir / "memserve.db")
+        try:
+            captured["status"] = conn.execute(
+                "SELECT status FROM tasks WHERE task_id = ?", (tid,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+
+    monkeypatch.setattr("uvicorn.Server.run", fake_run)
+    try:
+        assert bootstrap.run(config_path=str(cfg_path)) == 0
+    finally:
+        # run() 初始化了 root 日志 handlers（含文件轮转），测试结束关闭避免占用 tmp 文件
+        root = logging.getLogger()
+        for h in root.handlers[:]:
+            h.close()
+            root.removeHandler(h)
+    assert captured["status"] == "pending"  # 监听时刻已回收（先回收后监听）
+
+
 # ---------- 运维端点 ----------
 
 

@@ -4,8 +4,8 @@
 顺序可从日志逐行验证；第 3 步（03 §4.2 六步校验）任一失败拒绝启动，不带病运行。
 
 职责边界：
-- 不含任何业务逻辑（M01~M18 均未实现）；回收钩子（M04/T2.8）与后台线程（MS2）
-  只留接口 / 启动位置 + 显式日志，不写空实现假装成功。
+- 不含业务判定逻辑；启动回收已接 M04 默认钩子（T2.4：无条件 running → pending，
+  先于监听，AC-005-1）；后台线程装配（worker/调度/清理）归 T2.8，只留启动位置 + 显式日志。
 - 运维端点 /healthz（进程活着）与 /readyz（启动序列完成）区分：
   部署健康检查用 /readyz（compose healthcheck），/healthz 只证明进程没死。
   运维端点不走业务响应包络与鉴权（见 docs/02-design/04-API接口设计.md 运维端点节）。
@@ -365,14 +365,13 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         _info("步3 完成：存储校验全部通过", step="3",
               elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
 
-        # 步 4：回收钩子（先回收后监听；M04 未实现必须显式打日志，不得静默跳过）
-        if _recovery_hook is None:
-            # TODO(T2.8/M04): 实现「无条件回收全部 running → pending」（AC-005-1）并注册
-            _warn("步4 回收钩子：M04 未实现，跳过（TODO T2.8：无条件全部 running → pending，AC-005-1）",
-                  step="4", recovery="skipped")
-        else:
-            recovered = _recovery_hook(store, cfg, clock)
-            _info("步4 完成：启动回收", step="4", recovered=recovered)
+        # 步 4：启动回收（先回收后监听，AC-005-1 锚点；T2.4 落地 M04 默认钩子）
+        hook = _recovery_hook
+        if hook is None:
+            from memserve.ingest.scheduler import recover_running_tasks
+            hook = recover_running_tasks  # 无条件全部 running → pending
+        recovered = hook(store, cfg, clock)
+        _info("步4 完成：启动回收", step="4", recovered=recovered)
 
         # 步 5：后台线程启动位置（MS2 接入；当前未实现必须显式打日志）
         # TODO(MS2): worker × N（internal.worker_concurrency，AC-025 前提 ≥2）/
