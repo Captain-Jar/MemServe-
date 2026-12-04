@@ -466,8 +466,12 @@ def test_cleanup_loop_interval_from_config(svc, ccfg):
 
 
 def test_cleanup_loop_periodic_execution(svc, store, monkeypatch):
-    """AC-009-4 活性：短周期下循环连续执行 ≥2 轮（线程节拍验证用真实短 sleep，
-    非业务时间等待；业务保留期判定全部 FakeClock）。"""
+    """AC-009-4 活性：短周期下循环连续执行 ≥2 轮。
+
+    T3.8 修复 flaky：验证的是「线程活性」（会不会执行），不是「在精确时刻执行」——
+    改为条件等待（deadline 5s），不用固定 sleep（原 1.6s 固定 sleep 对 1.44s 期望
+    仅 0.16s 余量，全量跑偶发失败）。业务时间语义已全部由 FakeClock 覆盖。
+    """
     cfg = Config(cleanup={"interval_hours": 0.0002})  # ≈0.72s
     calls = {"n": 0}
     real_run_once = svc.run_once
@@ -479,9 +483,11 @@ def test_cleanup_loop_periodic_execution(svc, store, monkeypatch):
     monkeypatch.setattr(svc, "run_once", counting)
     loop = CleanupLoop(svc, cfg)
     loop.start()
-    time.sleep(1.6)
+    deadline = time.monotonic() + 5.0
+    while calls["n"] < 2 and time.monotonic() < deadline:
+        time.sleep(0.02)
     loop.stop(timeout=2)
-    assert calls["n"] >= 2  # 连续 2 个周期未执行次数 = 0 的活性基础
+    assert calls["n"] >= 2, f"清理循环未达 2 轮，实际 {calls['n']}"
 
 
 def test_cleanup_no_direct_state_writes_static():
