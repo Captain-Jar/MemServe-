@@ -9,6 +9,15 @@
 | 原始数据 | `scripts/verify/results/V2.json` |
 | 依据 | 02-整体架构设计.md §1.2 V2 / §2.6 预算分解 / §5 D1；AC-016-3 规模假设（10000 条 / 5 QPS） |
 
+## 数据路径（2026-12-04 规范修订）
+
+- 临时基准库 `v2_bench.db` 默认落**验收专用命名卷** `memserve_verify_data:/app/verify-data`
+  （脚本 `--data-dir` 默认值），**禁止写生产数据卷 `/app/data`**。
+- 结果 JSON：容器内落 `/tmp/verify-results/V2.json`（`docker cp` 取出后归档 `scripts/verify/results/`）；
+  裸机冒烟直接落 `scripts/verify/results/`。
+- 本文环境行与 `results/V2.json` 中的 `/app/data` 为**首次执行时**的历史路径；
+  修订后验收卷与生产卷同为 named volume（同存储驱动），判定口径与数字有效性不变。
+
 ## 验证方法
 
 1. **注入**：Store + MemoryRepo 真实写入路径写 10000 条记忆（单事务/条），

@@ -9,6 +9,15 @@
 | 原始数据 | `scripts/verify/results/V7-tiktoken.json`、`V7-wal.json`、`V7-crash.json`、`V7-io.json` |
 | 依据 | 02-整体架构设计.md §1.2 V7 / §5 D9；T1.4 已预检 WAL，本次补正式判定 |
 
+## 数据路径（2026-12-04 规范修订）
+
+- 临时库（`v7_wal.db` / `v7_crash.db` / `v7_ioprobe.db`）与 tiktoken 缓存目录默认落
+  **验收专用命名卷** `memserve_verify_data:/app/verify-data`（脚本 `--data-dir` 默认值），
+  **禁止写生产数据卷 `/app/data`**。验收卷与生产卷同为 named volume（同存储驱动），
+  「WAL 在命名卷上」的验证口径不变；io-compare 默认对照目录相应为 `/app/verify-data` vs `/app/bindprobe`。
+- 结果 JSON：容器内落 `/tmp/verify-results/V7-*.json`（`docker cp` 取出后归档 `scripts/verify/results/`）。
+- 下文「验证方法」与 `results/V7-*.json` 中的 `/app/data` 为**首次执行时**的历史路径，数字有效性不变。
+
 ## 验证方法
 
 1. **tiktoken**：清空验证专用缓存目录（named volume 上 `/app/data/tiktoken_cache_v7`）后，

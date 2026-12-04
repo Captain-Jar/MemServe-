@@ -9,6 +9,15 @@
 | 原始数据 | `scripts/verify/results/V4.json` |
 | 依据 | 02-整体架构设计.md §1.2 V4 / §5 D6；03-数据库设计.md §5.2 |
 
+## 数据路径（2026-12-04 规范修订）
+
+- 临时基准库 `v4_bench.db` 默认落**验收专用命名卷** `memserve_verify_data:/app/verify-data`
+  （脚本 `--data-dir` 默认值），**禁止写生产数据卷 `/app/data`**。
+- 结果 JSON：容器内落 `/tmp/verify-results/V4.json`（`docker cp` 取出后归档 `scripts/verify/results/`）；
+  裸机直接落 `scripts/verify/results/`。
+- 本文环境行与 `results/V4.json` 中的 `/app/data` 为**首次执行时**的历史路径；
+  修订后验收卷与生产卷同为 named volume（同存储驱动），判定口径与数字有效性不变。
+
 ## 验证方法
 
 1. **镜像内硬断言**（2026-12-04 裁决）：`sqlite3.sqlite_version >= 3.34`；显式探针表

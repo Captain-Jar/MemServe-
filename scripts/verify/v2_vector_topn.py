@@ -11,6 +11,8 @@
 
 用法（容器内）：python /app/scripts/verify/v2_vector_topn.py [--rows N] [--duration S]
 冒烟（裸机，数字不作判定）：uv run python scripts/verify/v2_vector_topn.py --rows 200 --duration 5
+数据路径：临时库默认落验收卷 /app/verify-data（禁写生产数据卷 /app/data，2026-12-04 规范修订）；
+结果 JSON 容器内落 /tmp/verify-results（docker cp 取出），裸机落 scripts/verify/results/。
 """
 
 from __future__ import annotations
@@ -117,7 +119,7 @@ def measure_sustained(index: VectorIndex, dim: int, qps: int, duration: int, see
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="V2 向量 top-N 基准（判定 P95 ≤ 50ms）")
-    ap.add_argument("--data-dir", default="/app/data")
+    ap.add_argument("--data-dir", default="/app/verify-data")  # 验收专用卷，不落生产数据卷
     ap.add_argument("--rows", type=int, default=10000)
     ap.add_argument("--dim", type=int, default=512)
     ap.add_argument("--qps", type=int, default=5)

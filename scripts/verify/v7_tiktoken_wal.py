@@ -7,8 +7,11 @@
 - crash-recover 崩溃演练恢复端：重启后 WAL 恢复，已提交数据一条不丢 + integrity_check
 - io-compare    命名卷 vs bind mount 小 IO 时延对照（D9 决策依据，记录项非门禁）
 
-用法（容器内）：python /app/scripts/verify/v7_tiktoken_wal.py <子命令> [--data-dir /app/data]
+用法（容器内）：python /app/scripts/verify/v7_tiktoken_wal.py <子命令> [--data-dir /app/verify-data]
 崩溃演练宿主机编排见 docs/06-verify/V7 文档「验证方法」。
+数据路径：临时库/缓存默认落验收卷 /app/verify-data（独立命名卷，与生产卷同驱动，
+WAL 验证口径不变；禁写生产数据卷 /app/data，2026-12-04 规范修订）；
+结果 JSON 容器内落 /tmp/verify-results（docker cp 取出），裸机落 scripts/verify/results/。
 """
 
 from __future__ import annotations
@@ -254,8 +257,8 @@ def cmd_io_compare(args) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description="V7 tiktoken + WAL 命名卷验证")
     ap.add_argument("command", choices=["tiktoken", "wal", "crash-write", "crash-recover", "io-compare"])
-    ap.add_argument("--data-dir", default="/app/data")
-    ap.add_argument("--dirs", nargs="*", default=["/app/data", "/app/bindprobe"])
+    ap.add_argument("--data-dir", default="/app/verify-data")  # 验收专用命名卷，不落生产数据卷
+    ap.add_argument("--dirs", nargs="*", default=["/app/verify-data", "/app/bindprobe"])
     ap.add_argument("--ops", type=int, default=500)
     args = ap.parse_args()
     return {

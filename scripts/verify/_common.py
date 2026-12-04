@@ -2,18 +2,32 @@
 
 口径（02 §1.2 / §5 D9）：性能与兼容性判定一律以容器内数字为准；
 本目录脚本只做验证，不含业务逻辑，不混进 memserve/（2026-12-04 裁决）。
-结果 JSON 同时打印到 stdout 并写入 results/<名称>.json，供 docs/06-verify/ 落档引用。
+结果 JSON 同时打印到 stdout 并落盘：裸机写 results/<名称>.json，容器内写 /tmp/verify-results/
+（docker cp 取出后归档 results/），供 docs/06-verify/ 落档引用。验证产物一律不写生产数据卷。
 """
 
 from __future__ import annotations
 
 import json
+import os
 import platform
 import sqlite3
 import sys
 from pathlib import Path
 
-RESULTS_DIR = Path(__file__).resolve().parent / "results"
+
+def _default_results_dir() -> Path:
+    """结果落点：容器内一律 /tmp（docker cp 取出后归档仓库），裸机直接落仓库 results/。
+
+    2026-12-04 规范修订：验证产物（临时库/结果文件）不得写入生产数据卷 /app/data。
+    可用环境变量 MEMSERVE_VERIFY_RESULTS_DIR 显式覆盖。
+    """
+    if Path("/.dockerenv").exists():
+        return Path("/tmp/verify-results")
+    return Path(__file__).resolve().parent / "results"
+
+
+RESULTS_DIR = Path(os.environ.get("MEMSERVE_VERIFY_RESULTS_DIR") or _default_results_dir())
 
 
 def env_fingerprint() -> dict:

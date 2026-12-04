@@ -13,6 +13,7 @@ services:
       - ./console:/app/console                 # 前端 bind mount
       - ./memserve.toml:/app/memserve.toml:ro  # 配置 bind mount（只读）
       - memserve_data:/app/data                # 数据必须 named volume：Windows bind mount 跨文件系统，SQLite 小 IO 变慢且 WAL 可能异常（D9）
+      - memserve_verify_data:/app/verify-data  # 验收专用卷：scripts/verify/ 临时库一律落这里，禁止写生产数据卷（2026-12-04 规范修订）
     mem_limit: 2g
     deploy:
       resources:
@@ -30,3 +31,4 @@ services:
 
 volumes:
   memserve_data:
+  memserve_verify_data:

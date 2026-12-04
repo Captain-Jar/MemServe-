@@ -13,6 +13,8 @@
 不达标回退：LIKE/INSTR 子串全扫（D6 首选 b；T1.5 关键词原语换实现，T3.3 不变）。
 
 用法（容器内）：python /app/scripts/verify/v4_fts_trigram.py [--rows N]
+数据路径：临时库默认落验收卷 /app/verify-data（禁写生产数据卷 /app/data，2026-12-04 规范修订）；
+结果 JSON 容器内落 /tmp/verify-results（docker cp 取出），裸机落 scripts/verify/results/。
 """
 
 from __future__ import annotations
@@ -94,7 +96,7 @@ def inject(store: Store, rows: int) -> dict[str, set[str]]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="V4 FTS5 trigram 中文命中验证")
-    ap.add_argument("--data-dir", default="/app/data")
+    ap.add_argument("--data-dir", default="/app/verify-data")  # 验收专用卷，不落生产数据卷
     ap.add_argument("--rows", type=int, default=10000)
     ap.add_argument("--repeat", type=int, default=10, help="每短语时延采样次数")
     args = ap.parse_args()
