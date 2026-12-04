@@ -1,0 +1,18 @@
+{
+  "task": "T5.6",
+  "ac": "AC-002-2",
+  "recheck": true,
+  "real_llm": true,
+  "namespace": "bench",
+  "user_id": "recheck-user",
+  "query": "耶加雪菲",
+  "task_id": "01M91FW35PFFRNYS4WVS63FV6H",
+  "threshold_s": 30,
+  "accept_s": 0.072,
+  "hit_poll_n": 1,
+  "total_s_to_searchable": 1.305,
+  "non_200_polls": 0,
+  "degraded_seen": false,
+  "task_status_on_miss": null,
+  "pass": true
+}
