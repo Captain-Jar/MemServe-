@@ -19,10 +19,12 @@ import logging
 import time
 import uuid
 from contextlib import AsyncExitStack, asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from memserve.adapters.auth import AuthError
 from memserve.adapters.http_routes import register_business_routes
@@ -159,5 +161,16 @@ def create_app(state: StartupState, store: Store, cfg: Config, clock,
     register_business_routes(app, cfg, intake, queue, store=store, clock=clock,
                              search_factory=search_factory, governance=governance)
     if mcp_app is not None:
+        # T4.1：裸 /mcp 对 Mount 仅部分匹配，原靠路由斜杠重定向兜底；根静态挂载会先全匹配
+        # 吞掉该重定向（POST → 405）。显式注册 307 重定向（保持方法/体），先于一切挂载。
+        @app.api_route("/mcp", methods=["GET", "POST", "DELETE"], include_in_schema=False)
+        async def _mcp_slash_redirect():
+            return RedirectResponse(url="/mcp/", status_code=307)
+
         app.mount("/mcp", mcp_app)  # T3.6：streamable HTTP 同进程挂载（AC-001-7）
+    # T4.1：控制台静态伺服（console/，同源相对路径，无 CORS）。
+    # 根挂载置于全部 API 路由之后：已注册路由优先，未匹配路径才落静态（html=True → / 即 index.html）。
+    console_dir = Path(__file__).resolve().parents[2] / "console"
+    if console_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(console_dir), html=True), name="console")
     return app

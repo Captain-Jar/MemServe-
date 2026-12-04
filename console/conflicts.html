@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>冲突链审查 · MemServe 开发者控制台</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="conflicts">
+  <div class="layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>冲突链审查</h1>
+          <div class="crumb">时间线展示「新替换旧」先后关系 · 四要素完整（AC-013-5 / AC-006-2）</div>
+        </div>
+        <span class="admin-chip">管理员 Key 已鉴权</span>
+      </header>
+      <div class="grid2" style="grid-template-columns: 280px 1fr;">
+        <div>
+          <div class="card">
+            <h2>冲突链入口<span class="hint">superseded 记忆</span></h2>
+            <div class="chain-list" id="chain-list"></div>
+          </div>
+        </div>
+        <div id="chain-view"></div>
+      </div>
+    </main>
+  </div>
+  <div id="toast-root"></div>
+  <script src="assets/app.js"></script>
+</body>
+</html>

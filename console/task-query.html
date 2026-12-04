@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>任务查询 · MemServe 开发者控制台</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-page="query">
+  <div class="layout">
+    <aside id="sidebar" class="sidebar"></aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1>任务状态查询</h1>
+          <div class="crumb">按 task_id 查询 · 返回 7 字段（REQ-026 / AC-026-1）· 不存在返回 404（AC-026-2）</div>
+        </div>
+        <span class="admin-chip">管理员 Key 已鉴权</span>
+      </header>
+      <div class="card">
+        <div class="query-row">
+          <input type="text" id="task-input" placeholder="输入 task_id（26 字符 ULID）">
+          <button class="btn primary" id="query-btn">查询</button>
+        </div>
+        <div class="sample-chips" id="sample-chips">示例加载中…</div>
+      </div>
+      <div id="query-result"></div>
+    </main>
+  </div>
+  <div id="toast-root"></div>
+  <script src="assets/app.js"></script>
+</body>
+</html>
