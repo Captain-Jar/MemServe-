@@ -219,6 +219,48 @@ class VectorIndex:
             part = part[np.argsort(-cos[part])]
             return [(mids[int(p)], float(cos[p])) for p in part]
 
+    def cosine_to(self, query, memory_ids: list[str], namespace: str, user_id: str,
+                  agent_id: str) -> dict[str, float]:
+        """按 id 批量补算原始余弦（T3.3 方案 A，2026-12-04 任务裁决：只新增，不改现有方法）。
+
+        用途：M12 双通道合并时，关键词命中但不在向量 top-R 里的记忆没有现成 cos，
+        经本方法补齐（只读矩阵，不触发 rebuild，不影响 top_n 行为）。
+        契约与 top_n 同口径：
+        - 作用域（namespace+user+agent）强制；返回 cos ∈ [-1,1] 原始值（R2 归一仍归 M11）；
+        - **无向量的 id 不返回**（调用方按「无向量」处理，不得静默跳过该记忆）；
+        - 零 query 返回 {}；零向量记忆 cos = 0（与 top_n 一致）。
+        """
+        _require_scope(namespace, user_id, agent_id)
+        if not memory_ids:
+            return {}
+        q = _as_f32(query)
+        if q.shape != (self._dim,):
+            raise ValueError(f"query 维度不匹配：期望 {self._dim} 维，实际 shape={q.shape}")
+        qnorm = float(np.linalg.norm(q))
+        if qnorm == 0.0:
+            return {}
+        placeholders = ",".join("?" for _ in memory_ids)
+        rows = self._store.connection().execute(
+            "SELECT memory_id FROM memories "
+            f"WHERE namespace = ? AND user_id = ? AND agent_id = ? AND memory_id IN ({placeholders})",
+            [namespace, user_id, agent_id, *memory_ids],
+        ).fetchall()
+        result: dict[str, float] = {}
+        with self._lock:
+            for r in rows:
+                mid = r["memory_id"]
+                row = self._id_to_row.get(mid)
+                if row is None:
+                    continue  # 无向量：不返回该 id
+                norm = float(self._norms[row])
+                if norm <= 0.0:
+                    result[mid] = 0.0
+                    continue
+                cos = float(self._matrix[row] @ q) / (norm * qnorm)
+                # 浮点守卫：f32 点积可能尾差越界（如 1.0000001），夹逼回契约域
+                result[mid] = min(1.0, max(-1.0, cos))
+        return result
+
     # ---------- 观测 ----------
 
     def __len__(self) -> int:
