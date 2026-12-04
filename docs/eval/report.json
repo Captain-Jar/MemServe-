@@ -1,0 +1,432 @@
+{
+  "meta": {
+    "schema_version": "g10/1",
+    "generated_at": "2026-12-04T20:25:38+00:00",
+    "generator": "memserve/eval/report.py",
+    "groups": [
+      "A",
+      "B",
+      "C"
+    ],
+    "case_count": 55,
+    "expected_cell_count": 165,
+    "cell_count": 165,
+    "missing_cells": [],
+    "rubric_versions": {
+      "v2": 162,
+      "v3": 3
+    },
+    "merge": {
+      "rule": "同一 case_id × group 多次出现时，按结果文件 mtime 最新覆盖旧；mtime 相同且结果不同则报错",
+      "files": [
+        {
+          "path": "data/eval-results/results.jsonl",
+          "records": 165,
+          "used_cells": 165
+        },
+        {
+          "path": "data/eval-fg6/results.jsonl",
+          "records": 18,
+          "used_cells": 0
+        },
+        {
+          "path": "data/eval-rerun/results.jsonl",
+          "records": 6,
+          "used_cells": 0
+        }
+      ]
+    },
+    "data_sources": [
+      {
+        "role": "results",
+        "path": "data/eval-results/results.jsonl",
+        "sha256": "c357d4bcc901",
+        "modified_at": "2026-12-05T02:28:23+08:00"
+      },
+      {
+        "role": "results",
+        "path": "data/eval-fg6/results.jsonl",
+        "sha256": "2303f74e89ab",
+        "modified_at": "2026-12-05T02:04:59+08:00"
+      },
+      {
+        "role": "results",
+        "path": "data/eval-rerun/results.jsonl",
+        "sha256": "ee6075526e8d",
+        "modified_at": "2026-12-05T02:27:48+08:00"
+      },
+      {
+        "role": "cost_only",
+        "path": "data/eval-dryrun/results.jsonl",
+        "sha256": "df3a55b38ad5",
+        "modified_at": "2026-12-05T01:36:09+08:00"
+      },
+      {
+        "role": "cost_only",
+        "path": "data/eval-limit10/results.jsonl",
+        "sha256": "1a2aab052748",
+        "modified_at": "2026-12-05T01:53:22+08:00"
+      },
+      {
+        "role": "cases",
+        "path": "docs/eval/cases.jsonl",
+        "sha256": "95c96253508c",
+        "modified_at": "2026-12-05T02:01:21+08:00"
+      },
+      {
+        "role": "gate",
+        "path": "data/eval-gate-fix/gate_report.json",
+        "sha256": "9424882a30b3",
+        "modified_at": "2026-12-05T03:29:09+08:00"
+      },
+      {
+        "role": "gate_previous",
+        "path": "data/eval-gate/gate_report.json",
+        "sha256": "ade5f81e5ce6",
+        "modified_at": "2026-12-05T02:45:02+08:00"
+      }
+    ]
+  },
+  "accuracy": {
+    "A": {
+      "correct": 11,
+      "total": 55,
+      "rate": 0.2
+    },
+    "B": {
+      "correct": 53,
+      "total": 55,
+      "rate": 0.9636
+    },
+    "C": {
+      "correct": 54,
+      "total": 55,
+      "rate": 0.9818
+    },
+    "incorrect_cells": {
+      "A": [
+        "RC-01/A",
+        "RC-02/A",
+        "RC-03/A",
+        "RC-04/A",
+        "RC-06/A",
+        "RC-07/A",
+        "RC-08/A",
+        "RC-09/A",
+        "RC-10/A",
+        "RC-11/A",
+        "RC-12/A",
+        "RC-13/A",
+        "RC-14/A",
+        "RC-15/A",
+        "RC-16/A",
+        "CU-01/A",
+        "CU-02/A",
+        "CU-03/A",
+        "CU-04/A",
+        "CU-05/A",
+        "CU-06/A",
+        "CU-07/A",
+        "CU-08/A",
+        "CU-09/A",
+        "CU-10/A",
+        "CU-11/A",
+        "CU-12/A",
+        "FG-01/A",
+        "FG-09/A",
+        "XR-01/A",
+        "XR-02/A",
+        "XR-03/A",
+        "XR-04/A",
+        "XR-05/A",
+        "XR-06/A",
+        "XR-07/A",
+        "XR-08/A",
+        "XR-09/A",
+        "XR-10/A",
+        "XR-11/A",
+        "XR-12/A",
+        "XR-13/A",
+        "XR-14/A",
+        "XR-15/A"
+      ],
+      "B": [
+        "XR-06/B",
+        "XR-10/B"
+      ],
+      "C": [
+        "XR-10/C"
+      ]
+    }
+  },
+  "deltas": {
+    "b_minus_a": 0.7636,
+    "c_minus_b": 0.0182
+  },
+  "gates": {
+    "ac_022_1": {
+      "b_minus_a_gt_0": true,
+      "c_floor": 0.19,
+      "c_ge_a_times_0_95": true,
+      "attribution_required": false,
+      "missing_delta_count": 0,
+      "attribution_satisfied": true,
+      "pass": true
+    },
+    "ac_022_2": {
+      "scenario": "no_answer_after_forget",
+      "threshold": 0.9,
+      "correct": 12,
+      "total": 12,
+      "rate": 1.0,
+      "pass": true
+    }
+  },
+  "attribution": null,
+  "observations": [
+    {
+      "id": "OBS-1",
+      "title": "A 组回答风格差异",
+      "relevance": "A 组（无记忆）在遗忘类/缺信息问题上倾向「指出缺上下文/反问澄清」，B/C 组倾向「声明无记录」，judge 对前者多判 incorrect。B−A 差值中有一部分来自回答风格差异而非纯粹的「知道与否」，不应把 B−A 全部解读为记忆能力差异；B−A 门禁判定按冻结口径不受影响。",
+      "evidence": [
+        "RC-06/A = incorrect",
+        "RC-08/A = incorrect",
+        "XR-07/A = incorrect"
+      ]
+    },
+    {
+      "id": "OBS-2",
+      "title": "合并吞事实（XR-06 / XR-10）",
+      "relevance": "高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；本次 C−B > 0 未触发归因，但它是后续 C−B ≤ 0 时的核心归因素材。",
+      "evidence": [
+        "XR-06/B = incorrect",
+        "XR-10/B = incorrect",
+        "XR-10/C = incorrect"
+      ]
+    },
+    {
+      "id": "OBS-4",
+      "title": "矛盾召回设计局限（CT-03）",
+      "relevance": "矛盾召回按语义相似度取候选：CT-03「住杭州」与「搬到苏州」相似度低于 0.6 矛盾检查阈值，未进候选检查，两条并存。逻辑矛盾 ≠ 语义相似，属设计局限；用户裁决不调低阈值（会引入噪声候选）。",
+      "evidence": [
+        "CT-03 = fail（状态或冲突记录不符期望）"
+      ]
+    },
+    {
+      "id": "OBS-8",
+      "title": "EX-17 类型回归（排期条款与标注边界冲突）",
+      "relevance": "提取提示词加类型边界条款修好 EX-13 后，EX-17「演示定在下周五」被归 conversation_conclusion（标注期望 project_context）。待裁决：收窄条款措辞，或调整标注口径。",
+      "evidence": [
+        "EX-17 = fail（）"
+      ]
+    },
+    {
+      "id": "OBS-9",
+      "title": "CT-02 偶发空候选——裁决门禁恰在阈值线",
+      "relevance": "CT-02 单次提取返回空候选，破坏裁决门禁前置条件（old=0）；诊断为新/旧提示词各 4 次复测均正常，归因 LLM 输出波动。裁决门禁存在单次波动翻转风险，需区分「机制性失败」与「波动性失败」。",
+      "evidence": [
+        "CT-02 = fail（提取缺失：old=0 new=1）"
+      ]
+    },
+    {
+      "id": "OBS-10",
+      "title": "uncertain 30% 系统性重现——程序要点判定短板",
+      "relevance": "提取门禁 uncertain 全部为同义改写致要点词不连续，程序包含判定拿不准，人工确认语义覆盖。「结构化比对不走 LLM-as-judge」与「提取普遍同义改写」存在冲突，判定方式是否重设计待裁决。",
+      "evidence": [
+        "extraction uncertain 6/20 = 30%"
+      ]
+    }
+  ],
+  "limitations": [
+    {
+      "id": "L-1",
+      "mandatory": true,
+      "source_obs": "OBS-9",
+      "text": "AC-027-2 裁决门禁 8/10 = 0.80，阈值 0.80，余量 +0.00（零余量）；跨次运行可能因 LLM 输出波动翻转。"
+    },
+    {
+      "id": "L-2",
+      "mandatory": true,
+      "source_obs": "OBS-10",
+      "text": "提取门禁程序判定 13/20 = 0.65（机器判定 pass=False），其中 uncertain 6/20 为同义改写致要点词不连续；人工确认口径 19/20 = 0.95。程序判定的上限受此制约，判定方式待重设计。"
+    },
+    {
+      "id": "L-3",
+      "mandatory": true,
+      "source_obs": null,
+      "text": "空泛通过风险（setup 步骤失败会让「不应答出」类用例无记忆可答而被判对）已通过 setup_flags 标记控制，需持续监控；本次 0/165 格带 setup 标记。"
+    },
+    {
+      "id": "L-4",
+      "mandatory": false,
+      "source_obs": null,
+      "text": "召回门禁结果来源：B 组 data/eval-gate/gate_report.json、C 组 data/eval-gate/gate_report.json。最终批次 data/eval-gate-fix/gate_report.json 未包含召回门禁，B、C 组沿用更早批次的数据，之后没有重跑。"
+    },
+    {
+      "id": "L-5",
+      "mandatory": false,
+      "source_obs": null,
+      "text": "评分 rubric 非完全统一：v2 占 162 格，v3 为 ['RC-02/C', 'RC-16/B', 'RC-16/C']。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。"
+    },
+    {
+      "id": "L-6",
+      "mandatory": false,
+      "source_obs": "OBS-8",
+      "text": "EX-17 的类型归属仍待裁决（收窄提取条款措辞或调整标注口径），裁决前提取门禁的机器判定带 1 格确定失败。"
+    }
+  ],
+  "quality": {
+    "source": "data/eval-gate-fix/gate_report.json",
+    "extraction": {
+      "correct": 13,
+      "total": 20,
+      "rate": 0.65,
+      "uncertain": 6,
+      "fail": 1,
+      "threshold": 0.7,
+      "pass": false,
+      "uncertain_ids": [
+        "EX-03",
+        "EX-07",
+        "EX-12",
+        "EX-13",
+        "EX-14",
+        "EX-18"
+      ],
+      "failures": [
+        {
+          "annotation_id": "EX-17",
+          "reason": ""
+        }
+      ],
+      "manual_confirmed": {
+        "correct": 19,
+        "total": 20,
+        "rate": 0.95,
+        "pass": true,
+        "source": "人工确认口径（T5.4 收口，OBS-10）；非 gate_report.json 机器判定值"
+      }
+    },
+    "contradiction": {
+      "correct": 8,
+      "total": 10,
+      "rate": 0.8,
+      "uncertain": 0,
+      "fail": 2,
+      "threshold": 0.8,
+      "pass": true,
+      "uncertain_ids": [],
+      "failures": [
+        {
+          "annotation_id": "CT-02",
+          "reason": "提取缺失：old=0 new=1"
+        },
+        {
+          "annotation_id": "CT-03",
+          "reason": "状态或冲突记录不符期望"
+        }
+      ]
+    },
+    "retrieval": {
+      "sources": {
+        "B": "data/eval-gate/gate_report.json",
+        "C": "data/eval-gate/gate_report.json"
+      },
+      "groups": {
+        "B": {
+          "correct": 20,
+          "total": 20,
+          "rate": 1.0,
+          "uncertain": null,
+          "fail": null,
+          "threshold": 0.6,
+          "pass": true,
+          "failures": []
+        },
+        "C": {
+          "correct": 19,
+          "total": 20,
+          "rate": 0.95,
+          "uncertain": null,
+          "fail": null,
+          "threshold": 0.6,
+          "pass": true,
+          "failures": [
+            {
+              "annotation_id": "RT-11",
+              "reason": "目标未进 Top-3",
+              "squeezed_by": [
+                "P-24"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "previous_run": {
+      "source": "data/eval-gate/gate_report.json",
+      "extraction": {
+        "correct": 12,
+        "total": 20,
+        "rate": 0.6,
+        "uncertain": null,
+        "fail": null,
+        "threshold": 0.7,
+        "pass": false
+      },
+      "contradiction": {
+        "correct": 0,
+        "total": 10,
+        "rate": 0.0,
+        "uncertain": null,
+        "fail": null,
+        "threshold": 0.8,
+        "pass": false
+      }
+    }
+  },
+  "cost": {
+    "t53_tokens": [
+      {
+        "file": "merged_final",
+        "role": "final",
+        "cells": 165,
+        "answer_model": "deepseek-chat",
+        "judge_model": "qwen-plus",
+        "answer_prompt": 10016,
+        "answer_completion": 9268,
+        "judge_prompt": 90084,
+        "judge_completion": 12787,
+        "total_tokens": 122155
+      },
+      {
+        "file": "data/eval-dryrun/results.jsonl",
+        "role": "superseded",
+        "cells": 9,
+        "answer_model": "deepseek-chat",
+        "judge_model": "qwen-plus",
+        "answer_prompt": 505,
+        "answer_completion": 1498,
+        "judge_prompt": 5024,
+        "judge_completion": 759,
+        "total_tokens": 7786
+      },
+      {
+        "file": "data/eval-limit10/results.jsonl",
+        "role": "superseded",
+        "cells": 30,
+        "answer_model": "deepseek-chat",
+        "judge_model": "qwen-plus",
+        "answer_prompt": 1781,
+        "answer_completion": 2010,
+        "judge_prompt": 16743,
+        "judge_completion": 2369,
+        "total_tokens": 22903
+      }
+    ],
+    "t54_tokens": null,
+    "t54_note": "T5.4 门禁结果（gate_report.json）及其日志未记录 token 用量，无法从数据汇总",
+    "amount": null,
+    "amount_note": "数据文件中没有模型单价，金额未核算；如需金额，用上表 token 数乘以对应模型单价"
+  }
+}

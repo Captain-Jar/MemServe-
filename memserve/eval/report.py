@@ -549,7 +549,9 @@ def main(argv=None) -> int:
         return [Path(x) for x in text.split(",") if x]
 
     manual = None if args.manual_extraction == "none" else tuple(int(x) for x in args.manual_extraction.split("/"))
-    report = build_report(split(args.results), split(args.cost_results), Path(args.cases), Path(args.gate),
+    # 主体 + 重跑覆盖数据一并交给 merge_results，按 mtime 最新覆盖旧（--overlay 曾漏传）
+    report = build_report(split(args.results) + split(args.overlay), split(args.cost_results),
+                          Path(args.cases), Path(args.gate),
                           Path(args.gate_previous) if args.gate_previous else None,
                           ac022_2_threshold=args.ac022_2_threshold, manual_extraction=manual)
     errors = validate_report(report)
