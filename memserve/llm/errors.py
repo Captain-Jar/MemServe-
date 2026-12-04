@@ -33,6 +33,24 @@ class ErrorType(str, Enum):
 
 RETRYABLE_TYPES = frozenset({ErrorType.TIMEOUT, ErrorType.RATE_LIMIT, ErrorType.SERVER_ERROR})
 
+# 网关语义码 → DB 存储码（两层，不得互相替代）：
+# - 语义码（ErrorType 值）：M05 网关契约面，mock 记录 / 错误分类输出；
+# - 存储码：tasks.error_type 落库值与 REQ-026 API 读取面值
+#   （schema.sql CHECK 五枚举；03-数据库设计.md §2.7 D-6；openapi.yaml TaskStatusData.error_type）。
+# M04 写库经 to_storage_code 转换；网关契约值不因存储码改动（2026-12-04 裁决，5→5 映射）。
+_STORAGE_CODES = {
+    ErrorType.TIMEOUT: "timeout",
+    ErrorType.RATE_LIMIT: "http_429",
+    ErrorType.SERVER_ERROR: "http_5xx",
+    ErrorType.BAD_REQUEST: "http_400",
+    ErrorType.CONTENT_VIOLATION: "content_violation",
+}
+
+
+def to_storage_code(error_type: ErrorType | str) -> str:
+    """语义码 → tasks.error_type 存储码（M04 失败上报写库用）。"""
+    return _STORAGE_CODES[ErrorType(error_type)]
+
 # 内容违规供应商标记（小写比对；400 响应体/消息命中即判内容违规）
 _CONTENT_MARKERS = ("data_inspection_failed", "content_filter")
 
