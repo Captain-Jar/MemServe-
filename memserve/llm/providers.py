@@ -27,7 +27,9 @@ EXTRACT_SYSTEM_PROMPT = (
     "你是长期记忆提取器。从用户提交的对话中提取值得长期保存的记忆候选，"
     '只输出 JSON：{"candidates": [{"type": "preference_identity|project_context|conversation_conclusion", '
     '"content": "记忆内容（陈述句）", "importance": 0到100的整数, '
-    '"source_quote": "来源原文句子", "tags": "最多5个标签"}]}。'
+    '"source_quote": "来源原文句子（必须逐字摘自输入消息）", '
+    '"tags": ["标签1", "标签2"]}]}。'
+    "tags 必须是字符串数组（不是逗号分隔的字符串），最多 5 个。"
     "没有值得保存的内容时输出空数组。不要输出 JSON 以外的任何文字。"
 )
 
@@ -72,6 +74,15 @@ def parse_contradiction(text: str | None) -> bool:
     return value
 
 
+def to_chat_messages(messages: list[dict]) -> list[dict]:
+    """内部 Message 契约（role/text，openapi.yaml:920-931）→ OpenAI chat 格式（role/content）。
+
+    T2.8 真链验证发现：内部 text 字段直传 chat API 会被拒（DeepSeek 422 missing content）。
+    存储/对外契约保持 text 不变，仅 provider 出口转换。
+    """
+    return [{"role": m["role"], "content": m["text"]} for m in messages]
+
+
 class OpenAIProvider:
     """OpenAI 兼容 provider：LLM（提取/判定）与 embedding 两个客户端。"""
 
@@ -106,7 +117,8 @@ class OpenAIProvider:
     def extract(self, messages: list[dict]) -> list:
         resp = self._llm.chat.completions.create(
             model=self._model,
-            messages=[{"role": "system", "content": EXTRACT_SYSTEM_PROMPT}, *messages],
+            messages=[{"role": "system", "content": EXTRACT_SYSTEM_PROMPT},
+                      *to_chat_messages(messages)],
             response_format={"type": "json_object"},
         )
         return parse_candidates(resp.choices[0].message.content)

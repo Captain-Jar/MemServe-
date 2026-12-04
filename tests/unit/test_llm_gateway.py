@@ -255,3 +255,47 @@ def test_parse_contradiction_envelope():
         parse_contradiction('{"contradiction": "yes"}')
     with pytest.raises(GatewayError):
         parse_contradiction("{}")
+
+
+# ---------- provider 出口消息转换（T2.8 真链验证发现的 T2.1 缺陷回归） ----------
+
+
+def test_to_chat_messages_mapping():
+    from memserve.llm.providers import to_chat_messages
+    internal = [{"role": "user", "text": "问句"}, {"role": "assistant", "text": "答复"}]
+    assert to_chat_messages(internal) == [
+        {"role": "user", "content": "问句"}, {"role": "assistant", "content": "答复"},
+    ]
+
+
+def test_extract_sends_content_not_text():
+    from memserve.llm.providers import OpenAIProvider
+    from memserve.runtime.config import LLMSection, EmbeddingSection
+    p = OpenAIProvider(LLMSection(base_url="https://x/v1", api_key="k", model="m"),
+                       EmbeddingSection(base_url="https://y/v1", api_key="k", model="e"))
+    captured = {}
+
+    class FakeCompletions:
+        def create(self, **kw):
+            captured.update(kw)
+
+            class Msg:
+                content = '{"candidates": []}'
+
+            class Choice:
+                message = Msg()
+
+            class Resp:
+                choices = [Choice()]
+
+            return Resp()
+
+    class FakeChat:
+        completions = FakeCompletions()
+
+    class FakeClient:
+        chat = FakeChat()
+
+    p._llm = FakeClient()
+    p.extract([{"role": "user", "text": "样本"}])
+    assert captured["messages"][1] == {"role": "user", "content": "样本"}  # 出口是 content

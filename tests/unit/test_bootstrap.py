@@ -252,8 +252,15 @@ def test_startup_recovery_before_listening(tmp_path, monkeypatch):
             conn.close()
 
     monkeypatch.setattr("uvicorn.Server.run", fake_run)
+    # 步5 装配断言：start 被调用即证明接线；不起真实线程（避免测试间线程残留）
+    started = {}
+    monkeypatch.setattr("memserve.ingest.worker.WorkerPool.start",
+                        lambda self: started.update(workers=self.size))
+    monkeypatch.setattr("memserve.ingest.scheduler.Scheduler.start",
+                        lambda self: started.update(scheduler=True))
     try:
         assert bootstrap.run(config_path=str(cfg_path)) == 0
+        assert started == {"workers": 2, "scheduler": True}  # 默认并发 2 + 调度接线
     finally:
         # run() 初始化了 root 日志 handlers（含文件轮转），测试结束关闭避免占用 tmp 文件
         root = logging.getLogger()
@@ -266,9 +273,19 @@ def test_startup_recovery_before_listening(tmp_path, monkeypatch):
 # ---------- 运维端点 ----------
 
 
-def test_healthz_ok_and_readyz_503_before_ready(store):
+def _ops_app(store):
+    from memserve.adapters.http_app import create_app
+    from memserve.ingest.intake import Intake
+    from memserve.ingest.queue import TaskQueue
+    cfg = Config()
+    clock = FakeClock(start_ms=1_700_000_000_000)
     state = bootstrap.StartupState()
-    app = bootstrap.build_app(state, store)
+    app = create_app(state, store, cfg, clock, Intake(store, cfg, clock), TaskQueue(store, cfg))
+    return state, app
+
+
+def test_healthz_ok_and_readyz_503_before_ready(store):
+    state, app = _ops_app(store)
     client = TestClient(app)  # 不进 with：lifespan 不执行，ready 保持 False
     r = client.get("/healthz")
     assert r.status_code == 200
@@ -279,8 +296,7 @@ def test_healthz_ok_and_readyz_503_before_ready(store):
 
 
 def test_readyz_200_after_lifespan(store):
-    state = bootstrap.StartupState()
-    app = bootstrap.build_app(state, store)
+    state, app = _ops_app(store)
     with TestClient(app) as client:  # lifespan startup → ready=True
         r = client.get("/readyz")
         assert r.status_code == 200 and r.json()["status"] == "ready"

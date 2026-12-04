@@ -5,7 +5,8 @@
 
 职责边界：
 - 不含业务判定逻辑；启动回收已接 M04 默认钩子（T2.4：无条件 running → pending，
-  先于监听，AC-005-1）；后台线程装配（worker/调度/清理）归 T2.8，只留启动位置 + 显式日志。
+  先于监听，AC-005-1）；T2.8 装配后台线程（M04 调度 + M06 worker × N + Router 注入）
+  与 HTTP 应用（adapters/http_app）；清理循环归 T3.5。
 - 运维端点 /healthz（进程活着）与 /readyz（启动序列完成）区分：
   部署健康检查用 /readyz（compose healthcheck），/healthz 只证明进程没死。
   运维端点不走业务响应包络与鉴权（见 docs/02-design/04-API接口设计.md 运维端点节）。
@@ -23,7 +24,6 @@ import logging
 import logging.handlers
 import sqlite3
 import time
-from contextlib import asynccontextmanager
 from importlib.metadata import version as pkg_version
 from pathlib import Path
 from typing import Protocol
@@ -285,45 +285,11 @@ class StartupState:
         self.ready = False
 
 
-def build_app(state: StartupState, store: Store):
-    from fastapi import FastAPI
-    from fastapi.responses import JSONResponse
-
-    ver = _version()
-
-    @asynccontextmanager
-    async def lifespan(app):
-        # uvicorn 已开始接受请求；启动序列（1~5）在 run() 中先于监听完成
-        state.ready = True
-        _info("启动序列完成，readyz=200", step="6", anchor="开始接受外部请求")
-        yield
-        # 优雅关闭：uvicorn 已停止接受新请求并等待进行中请求（timeout_graceful_shutdown）
-        _info("优雅关闭：进行中请求处理完毕，执行 wal_checkpoint(TRUNCATE)", phase="shutdown")
-        try:
-            busy, log_pages, checkpointed = store.connection().execute(
-                "PRAGMA wal_checkpoint(TRUNCATE)"
-            ).fetchone()
-            _info("优雅关闭：checkpoint 成功", phase="shutdown",
-                  busy=busy, log=log_pages, checkpointed=checkpointed)
-        finally:
-            store.close()
-            _info("优雅关闭：连接已关闭，退出码 0", phase="shutdown", exit_code=0)
-
-    app = FastAPI(title="MemServe", version=ver, lifespan=lifespan)
-
-    # include_in_schema=False：运维端点不进业务 OpenAPI 导出（04 §7，不参与契约比对）
-    @app.get("/healthz", include_in_schema=False)
-    def healthz():
-        # 进程活着即 200（不证明启动序列完成）
-        return {"status": "ok", "version": ver, "schema_version": SCHEMA_VERSION}
-
-    @app.get("/readyz", include_in_schema=False)
-    def readyz():
-        if not state.ready:
-            return JSONResponse({"status": "starting"}, status_code=503)
-        return {"status": "ready", "version": ver, "schema_version": SCHEMA_VERSION}
-
-    return app
+def build_app(state: StartupState, store: Store, cfg: Config, clock,
+              intake, queue, pool=None, scheduler=None):
+    """应用装配委托 adapters/http_app.create_app（T2.8；保留入口名兼容）。"""
+    from memserve.adapters.http_app import create_app
+    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler)
 
 
 # ---------- 启动编排 ----------
@@ -361,7 +327,7 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         db_path = Path(cfg.server.data_dir) / DB_FILENAME
         store = Store(db_path)  # 初始化内应用迁移（库版本高于代码拒绝启动）
         _info("步3 存储已打开（WAL），开始 03 §4.2 六步校验", step="3", db=str(db_path))
-        startup_checks(store, cfg)
+        index = startup_checks(store, cfg)  # 向量索引（维度未定时 None，Router 首 embed 后懒建）
         _info("步3 完成：存储校验全部通过", step="3",
               elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
 
@@ -373,15 +339,29 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         recovered = hook(store, cfg, clock)
         _info("步4 完成：启动回收", step="4", recovered=recovered)
 
-        # 步 5：后台线程启动位置（MS2 接入；当前未实现必须显式打日志）
-        # TODO(MS2): worker × N（internal.worker_concurrency，AC-025 前提 ≥2）/
-        #            调度循环（5s，02 §2.4）/ 清理循环（配置 #15）在此启动
-        _warn("步5 后台线程：MS2 接入（调度循环 / 清理循环 / worker × N 启动位已预留，当前未启动）",
-              step="5", background_threads="reserved")
+        # 步 5：后台线程装配（T2.8：M04 调度 + M06 worker × N + Router 注入；清理循环归 T3.5）
+        from memserve.ingest.intake import Intake
+        from memserve.ingest.queue import TaskQueue
+        from memserve.ingest.scheduler import SCHEDULER_INTERVAL_SECONDS, Scheduler
+        from memserve.ingest.worker import WorkerPool
+        from memserve.llm.gateway import build_gateway
+        from memserve.memory.router import Router
+
+        gateway = build_gateway(cfg, clock, store)
+        router = Router(store, cfg, clock, gateway, index)
+        intake = Intake(store, cfg, clock)
+        queue = TaskQueue(store, cfg)
+        pool = WorkerPool(store, cfg, clock, gateway, router)
+        scheduler = Scheduler(store, cfg, clock)
+        pool.start()
+        scheduler.start()
+        _info("步5 完成：后台线程启动", step="5", workers=pool.size,
+              scheduler_interval_seconds=SCHEDULER_INTERVAL_SECONDS,
+              router="wired", mock=cfg.internal.mock)
 
         # 步 6：开始监听
         state = StartupState()
-        app = build_app(state, store)
+        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler)
         listen_host = host or cfg.server.host
         listen_port = port or cfg.server.port
         _info("步6 开始监听", step="6", host=listen_host, port=listen_port,

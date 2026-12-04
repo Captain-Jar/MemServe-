@@ -209,6 +209,14 @@ class TaskQueue:
         ).fetchone()
         return dict(row) if row is not None else None
 
+    def task_namespace(self, task_id: str) -> str | None:
+        """装配支撑读（T2.8）：任务所属 namespace，供路由层做调用方可见性判定
+        （AC-026-3 跨 namespace 404）；不存在返回 None。非业务判定，仅定位。"""
+        row = self._store.connection().execute(
+            "SELECT namespace FROM tasks WHERE task_id = ?", (task_id,)
+        ).fetchone()
+        return row["namespace"] if row is not None else None
+
     # ---------- 内部 ----------
 
     def _claimed_task(self, task_id: str) -> dict:

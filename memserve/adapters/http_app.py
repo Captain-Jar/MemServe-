@@ -1,0 +1,127 @@
+"""M01 HTTP 应用装配（T2.8）：lifespan / request_id / 统一错误包络 / 运维端点 / 业务路由。
+
+契约（api_rules §6.2 / openapi.yaml）：
+- 成功 {data, request_id}；失败 {error:{code,message,retryable}, request_id}；
+- request_id 每请求生成（uuid4 hex），响应体与日志字段一致（排查锚点）；
+- 错误码→HTTP：unauthorized 401 / forbidden 403 / invalid_argument 400 /
+  not_found 404 / invalid_state 409 / internal 500（retryable 仅 5xx/429 为 true）；
+- 请求体校验失败（pydantic）→ 400 invalid_argument（不是 FastAPI 默认 422）。
+
+lifespan 关闭顺序（优雅关闭，T1.7 语义延续）：uvicorn 停止接受新请求并等待进行中
+请求（timeout_graceful_shutdown）→ 停调度线程 → 停 worker 池（join 上限
+shutdown_timeout_seconds；超时未退出的 daemon 线程随进程退出，其 running 任务
+由下次启动回收兜底，AC-005-1，不丢数据）→ wal_checkpoint(TRUNCATE) → 关闭连接。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from memserve.adapters.auth import AuthError
+from memserve.adapters.http_routes import register_business_routes
+from memserve.ingest.intake import Intake, IntakeError
+from memserve.ingest.queue import QueueError, TaskQueue
+from memserve.memory.lifecycle import LifecycleError
+from memserve.runtime.bootstrap import SERVICE, VERSION, StartupState, _info
+from memserve.runtime.config import Config
+from memserve.runtime.migrations import SCHEMA_VERSION
+from memserve.runtime.store import Store
+
+log = logging.getLogger("memserve.http")
+
+# 业务错误类型统一映射（均携带 status_code/code/message/retryable）
+_BUSINESS_ERRORS = (AuthError, IntakeError, QueueError, LifecycleError)
+
+
+def _envelope(request: Request, status_code: int, code: str, message: str,
+              retryable: bool) -> JSONResponse:
+    rid = getattr(request.state, "request_id", None) or uuid.uuid4().hex
+    return JSONResponse(status_code=status_code, content={
+        "error": {"code": code, "message": message, "retryable": retryable},
+        "request_id": rid,
+    })
+
+
+def create_app(state: StartupState, store: Store, cfg: Config, clock,
+               intake: Intake, queue: TaskQueue, pool=None, scheduler=None) -> FastAPI:
+    """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler 构造）。"""
+
+    @asynccontextmanager
+    async def lifespan(app):
+        state.ready = True
+        _info("启动序列完成，readyz=200", step="6", anchor="开始接受外部请求")
+        yield
+        if scheduler is not None:
+            scheduler.stop()
+        if pool is not None:
+            pool.stop(timeout=cfg.server.shutdown_timeout_seconds)
+        _info("优雅关闭：后台线程已停，执行 wal_checkpoint(TRUNCATE)", phase="shutdown")
+        try:
+            busy, log_pages, checkpointed = store.connection().execute(
+                "PRAGMA wal_checkpoint(TRUNCATE)"
+            ).fetchone()
+            _info("优雅关闭：checkpoint 成功", phase="shutdown",
+                  busy=busy, log=log_pages, checkpointed=checkpointed)
+        finally:
+            store.close()
+            _info("优雅关闭：连接已关闭，退出码 0", phase="shutdown", exit_code=0)
+
+    app = FastAPI(title="MemServe", version=VERSION, lifespan=lifespan)
+
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        request.state.request_id = uuid.uuid4().hex
+        t0 = time.perf_counter()  # 耗时测量用单调钟（非业务取时，D7 口径同 bootstrap）
+        response = await call_next(request)
+        log.info("HTTP 请求", extra={"fields": {
+            "request_id": request.state.request_id, "method": request.method,
+            "path": request.url.path, "status": response.status_code,
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1),
+        }})
+        return response
+
+    for exc_type in _BUSINESS_ERRORS:
+        def _make_handler(cls):
+            async def handler(request: Request, exc):
+                log.warning("请求失败", extra={"fields": {
+                    "request_id": getattr(request.state, "request_id", None),
+                    "code": exc.code, "status": exc.status_code,
+                }})
+                return _envelope(request, exc.status_code, exc.code, exc.message, exc.retryable)
+            return handler
+        app.add_exception_handler(exc_type, _make_handler(exc_type))
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_handler(request: Request, exc: RequestValidationError):
+        first = exc.errors()[0] if exc.errors() else {}
+        loc = ".".join(str(x) for x in first.get("loc", []))
+        message = f"请求体校验失败：{loc} {first.get('msg', '')}".strip()
+        return _envelope(request, 400, "invalid_argument", message, False)
+
+    @app.exception_handler(Exception)
+    async def internal_handler(request: Request, exc: Exception):
+        log.exception("未处理异常", extra={"fields": {
+            "request_id": getattr(request.state, "request_id", None),
+        }})
+        return _envelope(request, 500, "internal", "服务内部错误", True)
+
+    # 运维端点（不进业务 OpenAPI，04 §7）
+    @app.get("/healthz", include_in_schema=False)
+    def healthz():
+        return {"status": "ok", "version": VERSION, "schema_version": SCHEMA_VERSION}
+
+    @app.get("/readyz", include_in_schema=False)
+    def readyz():
+        if not state.ready:
+            return JSONResponse({"status": "starting"}, status_code=503)
+        return {"status": "ready", "version": VERSION, "schema_version": SCHEMA_VERSION}
+
+    register_business_routes(app, cfg, intake, queue)
+    return app
