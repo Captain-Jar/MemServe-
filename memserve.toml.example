@@ -8,6 +8,7 @@
 host = "127.0.0.1"              # 容器/compose 场景经 CLI --host 0.0.0.0 覆盖
 port = 8000
 data_dir = "data"               # SQLite 主文件 + WAL/SHM + 日志；容器内为 named volume 挂载点 /app/data（D9）
+shutdown_timeout_seconds = 10   # 优雅关闭：停止接受新请求后等待进行中请求的上限（T1.7）
 
 [llm]                           # M05 生成模型：OpenAI 兼容协议单接入面（D5），供应商任选
 base_url = "https://api.deepseek.com/v1"    # 示例：DeepSeek/通义/智谱/Kimi 等兼容端点

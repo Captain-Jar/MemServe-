@@ -19,6 +19,14 @@ services:
         limits:
           memory: 2g
     restart: unless-stopped
+    # 部署健康检查用 /readyz（启动序列完成才 200）；/healthz 只证明进程没死，不作部署判据。
+    # slim 镜像无 curl，用 python urllib（503/连接失败 → 非零退出 = unhealthy）
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   memserve_data:

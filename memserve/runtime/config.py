@@ -47,6 +47,8 @@ class ServerSection(_Section):
     host: str = "127.0.0.1"  # 容器场景经 CLI --host 覆盖
     port: int = Field(default=8000, ge=1, le=65535)
     data_dir: str = "data"  # 容器内为 named volume 挂载点 /app/data（D9）
+    # 优雅关闭：停止接受新请求后等待进行中请求的上限（T1.7；引擎层部署项，不计 33 项）
+    shutdown_timeout_seconds: float = Field(default=10, gt=0)
 
 
 class LLMSection(_Section):

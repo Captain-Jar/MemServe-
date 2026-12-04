@@ -16,6 +16,13 @@ RUN uv pip install --system --no-cache-dir -e ".[server]"
 # 静态前端（console/ 内容 MS4 实现，当前为占位目录）
 COPY console ./console
 
+# 非 root 运行（T1.7）：建普通用户并持有 /app（含 data 目录——named volume 首次挂载
+# 会复制镜像内目录属主；已存在的旧卷需一次性 chown，见 docs/06-verify/T1.7-bootstrap启动验收.md）
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
+USER appuser
+
 EXPOSE 8000
 # 单进程单 worker（D2）；先回收后监听由 bootstrap 保证（T1.7）
 CMD ["memserve", "serve", "--host", "0.0.0.0"]

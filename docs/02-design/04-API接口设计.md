@@ -346,3 +346,16 @@ MCP 工具数自检：add / search / get_core / forget / task_status = 5，治�
 - 语法锁定（api_rules §6.11）：可空一律 `type: [<type>, "null"]`；无 nullable / 布尔 exclusiveMinimum/exclusiveMaximum / 单数 example（已扫描 0 处）。
 - 实施期：FastAPI 导出 OpenAPI 后与 yaml 做一致性比对（测试用例后续加），禁止只改其一；**可配置上限不在契约硬校验（R4 裁决 2026-12-04）**：messages maxItems / user_id maxLength / top_k maximum 硬上限已移除，保留 default，description 标注「默认值，可配置；实际上限由部署配置（M16）决定，超限由服务层返回 400」——这些上限是 33 项可配置参数，契约写死等于第二处硬编码，违反 AC-016-2；固定下限护栏（minItems / minLength / minimum = 1）与 page_size 上限 100（D-A5 设计护栏，非 33 项可配置参数）保留。实施期一致性比对以默认快照为基准，配置相关的校验上限不在比对范围。
 - 本文与 yaml 的关系：本文说明业务规则 / 三端映射 / AC 覆盖；字段级契约以 yaml 为准。两者不一致时先修 yaml 再同步本文（真相源唯一）。
+
+## 7. 运维端点（非业务面，T1.7 新增 2026-12-04）
+
+部署健康检查用，**不走业务响应包络（§1.2）、不鉴权、不计入 20 个业务端点与 AC 覆盖率**；
+FastAPI 注册时 `include_in_schema=False`，不进业务 OpenAPI 导出，不参与 §6 契约比对。
+
+| 端点 | 语义 | 响应 |
+|---|---|---|
+| `GET /healthz` | 进程活着（不证明启动序列完成） | 200 `{"status":"ok","version":"<ver>","schema_version":1}` |
+| `GET /readyz` | 启动序列（02 §2.4 步 1~5）完成才 200；启动中 503 | 200 `{"status":"ready","version":"<ver>","schema_version":1}`；503 `{"status":"starting"}` |
+
+**部署健康检查必须用 `/readyz`**（compose healthcheck 已按此配置）；`/healthz` 仅作进程存活探针。
+两者区分的原因：进程可能活着但启动校验未完成 / 失败残留，readyz 才代表可服务。
