@@ -15,7 +15,8 @@ search 混合检索 + get_core 核心记忆包；HTTP 端点接线归后续任�
 - 打分全部经 M11 scoring，本模块不实现公式；decay_enabled / importance_enabled 从
   [internal] 读取；keyword_channel 关 → 正常模式不做关键词召回（Q2，01:372-378）；
   降级模式 + keyword_channel 关 → 无召回通道，返回空结果（degraded 仍 true）；
-- 新鲜度时间基准 created_at（T3.1 任务口径；01:137 写 last_seen_at，差异已在代码地图报告）；
+- 新鲜度时间基准 **last_seen_at**（03-数据库设计.md:130「M11 新鲜度输入」、01:137；
+  仅合并刷新 D-5，03:489；T3.3 返工裁决 2026-12-04，T3.1 任务文件 created_at 系笔误）；
 - get_core token 计数真实调用实例配置 tokenizer（[tokenizer] 段），计数面 = content 文本，
   同一部署内口径一致（REQ-011，00-需求文档.md:255）。
 """
@@ -151,7 +152,7 @@ class SearchService:
         now_ms = self._clock.now_ms()
         scored: list[tuple[str, float]] = []
         for mid, row in rows.items():
-            f = freshness(row["type"], row["created_at"], now_ms,
+            f = freshness(row["type"], row["last_seen_at"], now_ms,
                           project_half_life_days=self._cfg.scoring.project_half_life_days,
                           conclusion_half_life_days=self._cfg.scoring.conclusion_half_life_days,
                           decay_enabled=self._cfg.internal.decay_enabled)

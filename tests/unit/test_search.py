@@ -31,6 +31,7 @@ DIM = 4
 U = np.array([1.0, 0.0, 0.0, 0.0], dtype="<f4")
 QUERY = "查询词"  # 3 字符 → FTS trigram 路径
 NS, USER, AGENT = "ns", "u", "a"
+DAY_MS = 86_400_000
 SIX_FIELDS = {"memory_id", "content", "type", "importance", "score", "source_ref"}
 FIVE_FIELDS = {"memory_id", "content", "type", "importance", "source_ref"}
 
@@ -85,7 +86,8 @@ def seed(store, clock, index, make_vector):
     counter = itertools.count()
 
     def _seed(content, *, cos=0.9, user=USER, ns=NS, agent=AGENT, importance=0.5,
-              mtype="project_context", tags=None, with_vector=True, created_at=None):
+              mtype="project_context", tags=None, with_vector=True, created_at=None,
+              last_seen_at=None):
         n = next(counter)
         tid = new_ulid(clock)
         TaskRepo(store).insert_task(
@@ -99,8 +101,8 @@ def seed(store, clock, index, make_vector):
                         "resolvable": True, "expired_at": None},
             source_task_id=tid,
             created_at=clock.now_ms() if created_at is None else created_at,
-            last_seen_at=clock.now_ms(), namespace=ns, user_id=user, agent_id=agent,
-            tags=tags)
+            last_seen_at=clock.now_ms() if last_seen_at is None else last_seen_at,
+            namespace=ns, user_id=user, agent_id=agent, tags=tags)
         if with_vector:
             index.upsert(mid, make_vector(U, cos))
         return mid
@@ -380,6 +382,29 @@ def test_b_group_all_switches_off_vector_ranking(store, clock, caller, seed, ind
         assert r["score"] == pytest.approx(expected, abs=1e-4)
     # 开关不改数据口径：返回 importance 仍为落库原值
     assert {r["importance"] for r in out["results"]} == {0.9, 0.1}
+
+
+# ---------- 新鲜度时间基准 = last_seen_at（返工裁决 2026-12-04，03:130） ----------
+
+
+def test_freshness_wired_to_last_seen_at_not_created(svc, caller, mock, seed, clock, scfg):
+    """服务层接线决定性测试：created_at=T、last_seen_at=T+30d（合并刷新）、now=T+90d。
+
+    freshness 应按 elapsed=60d → ≈0.630；若误接 created_at 会得 0.500，score 差 0.026 可区分。
+    """
+    t = clock.now_ms()
+    seed(f"{QUERY}曾被合并刷新", cos=0.8, importance=0.5,
+         created_at=t, last_seen_at=t + 30 * DAY_MS)
+    clock.advance(90 * DAY_MS)
+    out = do_search(svc, caller, mock)
+    score = out["results"][0]["score"]
+    f_expected = 0.5 ** (60 / 90)  # ≈0.630
+    expected = composite_score(0.8, 0.5, f_expected,
+                               w1=scfg.scoring.w1, w2=scfg.scoring.w2, w3=scfg.scoring.w3)
+    assert score == pytest.approx(expected, abs=1e-4)
+    wrong = composite_score(0.8, 0.5, 0.5,  # created_at 口径（elapsed=90d → 0.5）
+                            w1=scfg.scoring.w1, w2=scfg.scoring.w2, w3=scfg.scoring.w3)
+    assert abs(score - wrong) > 0.01  # 两口径必须产生不同结果
 
 
 # ---------- 无向量记忆路径（任务 §2.3） ----------

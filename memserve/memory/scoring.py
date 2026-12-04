@@ -55,7 +55,7 @@ def _renormalize_pair(w_a: float, w_b: float, *, label: str, source: str) -> tup
 
 def freshness(
     memory_type: str,
-    created_at_ms: int,
+    last_seen_at_ms: int,
     now_ms: int,
     *,
     project_half_life_days: float,
@@ -64,13 +64,21 @@ def freshness(
 ) -> float:
     """按 type 差异化新鲜度 ∈ [0,1]（00-需求文档.md:218,222-224）。
 
+    **时间基准 = last_seen_at**（T3.3 返工裁决 2026-12-04；T3.1 任务文件 created_at 系笔误）：
+    - 03-数据库设计.md:130：last_seen_at 为「M11 新鲜度输入（AC-008-*）」；
+    - 01-功能模块梳理.md:137：「新鲜度（type, last_seen_at → [0,1]）」；
+    - 00-需求文档.md:68：created_at / last_seen_at = 创建时间 / 最近命中或合并刷新时间；
+    - D-5 裁决（03:489）：last_seen_at **仅合并（M08）刷新，search 命中不写**——
+      合并刷新 → 衰减重置是设计意图（反复合并 = 仍在被确认，不因创建早而被归档），
+      且读路径不写，不存在「搜索一次就重置衰减」。
+
     - preference_identity：恒 1.0，不随时间衰减（AC-008-1，只被裁决替换）；
     - project_context / conversation_conclusion：标准指数衰减 0.5 ** (elapsed / half_life)
       （AC-008-2/3：默认半衰期 90d / 14d，可配置，由调用方传 cfg.scoring 值）；
     - decay_enabled=False（评测 B 组）：一律恒 1.0（00-需求文档.md:415）。
 
     now_ms 由调用方经 Clock.now_ms() 传入（D7），本函数不取时。
-    now_ms < created_at_ms（系统时钟回拨，如 NTP 校正）按 elapsed=0 处理，视为最新。
+    now_ms < last_seen_at_ms（系统时钟回拨，如 NTP 校正）按 elapsed=0 处理，视为最新。
     """
     if memory_type not in MEMORY_TYPES:
         raise ValueError(f"未知记忆类型：期望 ∈ {MEMORY_TYPES}，实际={memory_type!r}")
@@ -85,7 +93,7 @@ def freshness(
     )
     if not (half_life > 0):  # NaN 一并拒绝
         raise ValueError(f"半衰期必须 > 0 天，实际={half_life!r}")
-    elapsed_days = max(0, now_ms - created_at_ms) / _MS_PER_DAY
+    elapsed_days = max(0, now_ms - last_seen_at_ms) / _MS_PER_DAY
     return 0.5 ** (elapsed_days / half_life)
 
 

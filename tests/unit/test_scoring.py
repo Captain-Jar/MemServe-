@@ -34,7 +34,7 @@ W1, W2, W3 = 0.5, 0.3, 0.2  # AC-008-4：默认权重
 
 
 def _fresh(memory_type: str, elapsed_days: float, **kwargs) -> float:
-    """便捷封装：created=0 时刻，now=elapsed_days 天后。"""
+    """便捷封装：last_seen=0 时刻，now=elapsed_days 天后（基准=last_seen_at，03:130）。"""
     return freshness(
         memory_type,
         0,
@@ -53,14 +53,14 @@ def _score(cos: float, importance: float, fresh: float, **kwargs) -> float:
 
 
 def test_ac008_1_identity_freshness_90d_diff_zero(clock):
-    created = clock.now_ms()
+    last_seen = clock.now_ms()
     day1 = freshness(
-        "preference_identity", created, created + DAY_MS,
+        "preference_identity", last_seen, last_seen + DAY_MS,
         project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION,
     )
     clock.advance(90 * DAY_MS)
     day90 = freshness(
-        "preference_identity", created, clock.now_ms(),
+        "preference_identity", last_seen, clock.now_ms(),
         project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION,
     )
     assert day1 == pytest.approx(1.0, abs=1e-12)
@@ -198,13 +198,13 @@ def test_ac008_4_score_within_unit_interval():
 
 def test_ac008_5_fake_clock_advance_90d_no_real_wait(clock):
     cfg = Config()
-    created = clock.now_ms()
-    f0 = freshness("project_context", created, clock.now_ms(),
+    last_seen = clock.now_ms()
+    f0 = freshness("project_context", last_seen, clock.now_ms(),
                    project_half_life_days=cfg.scoring.project_half_life_days,
                    conclusion_half_life_days=cfg.scoring.conclusion_half_life_days)
     assert f0 == pytest.approx(1.0, abs=1e-12)
     clock.advance(90 * DAY_MS)  # 虚拟推进，不真实等待
-    f90 = freshness("project_context", created, clock.now_ms(),
+    f90 = freshness("project_context", last_seen, clock.now_ms(),
                     project_half_life_days=cfg.scoring.project_half_life_days,
                     conclusion_half_life_days=cfg.scoring.conclusion_half_life_days)
     assert abs(f90 - 0.5) <= 0.01
@@ -212,8 +212,8 @@ def test_ac008_5_fake_clock_advance_90d_no_real_wait(clock):
 
 def test_ac008_5_counterexample_without_advance_stays_fresh(clock):
     """反例：不推进时钟则新鲜度仍 1.0——0.5 确由时钟推进产生，而非公式恒等。"""
-    created = clock.now_ms()
-    f = freshness("project_context", created, clock.now_ms(),
+    last_seen = clock.now_ms()
+    f = freshness("project_context", last_seen, clock.now_ms(),
                   project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION)
     assert abs(f - 0.5) > 0.01
 
@@ -314,10 +314,23 @@ def test_freshness_nonpositive_half_life_rejected():
 
 
 def test_freshness_clock_skew_clamped_to_freshest():
-    """now < created（NTP 回拨）按 elapsed=0 处理，不产生 >1 的新鲜度。"""
+    """now < last_seen（NTP 回拨）按 elapsed=0 处理，不产生 >1 的新鲜度。"""
     f = freshness("project_context", 10 * DAY_MS, 0,
                   project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION)
     assert f == pytest.approx(1.0, abs=1e-12)
+
+
+def test_freshness_basis_last_seen_at_decisive():
+    """返工裁决（2026-12-04）决定性测试：基准 = last_seen_at（03:130），非 created_at。
+
+    created_at=T、last_seen_at=T+30d（合并刷新）、now=T+90d → elapsed=60d →
+    0.5**(60/90) ≈ 0.630；若误用 created_at 基准会得 0.500——两口径必须可区分。
+    """
+    t = 1_700_000_000_000
+    f = freshness("project_context", t + 30 * DAY_MS, t + 90 * DAY_MS,
+                  project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION)
+    assert abs(f - 0.630) <= 0.01   # last_seen_at 口径
+    assert abs(f - 0.500) > 0.01    # created_at 口径（0.5）必被拒绝
 
 
 def test_composite_cos_out_of_range_rejected():
@@ -355,9 +368,9 @@ def test_freshness_nan_half_life_rejected():
 def test_config_default_end_to_end(clock):
     """用 Config() 默认值走完整口径：90d → 0.5、综合分 ∈ [0,1]、遗忘分公式。"""
     cfg = Config()
-    created = clock.now_ms()
+    last_seen = clock.now_ms()
     clock.advance(90 * DAY_MS)
-    f = freshness("project_context", created, clock.now_ms(),
+    f = freshness("project_context", last_seen, clock.now_ms(),
                   project_half_life_days=cfg.scoring.project_half_life_days,
                   conclusion_half_life_days=cfg.scoring.conclusion_half_life_days)
     s = composite_score(0.8, 0.6, f, w1=cfg.scoring.w1, w2=cfg.scoring.w2, w3=cfg.scoring.w3)
