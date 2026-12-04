@@ -92,19 +92,24 @@ def wait_terminal(sdk: MemServeClient, task_id: str, timeout: float = 90.0) -> s
     return "timeout"
 
 
-def memories_of_task(sdk: MemServeClient, user: str, task_id: str) -> list[dict]:
-    items = sdk.list_user_memories(user, page_size=100)["items"]
-    return [sdk.get_user_memory(user, m["memory_id"]) for m in items
-            if sdk.get_user_memory(user, m["memory_id"]).get("source_task_id") == task_id]
+def memories_of_task(admin_sdk: MemServeClient, user: str, task_id: str) -> list[dict]:
+    """按 source_task_id 定位记忆——**必须走 admin 治理读面**（D-A11 四态可见）。
+
+    教训（T5.4 全量首跑）：caller 用户维度列表默认仅 active，裁决后 superseded 的旧记忆
+    不可见 → 误报「提取缺失」。任务 §1.2 明示「用 M13 治理读面或 M17 原语」，此处用 admin 面。
+    """
+    items = admin_sdk.list_memories(user_id=user, page_size=100)["items"]
+    return [admin_sdk.get_memory(m["memory_id"]) for m in items
+            if admin_sdk.get_memory(m["memory_id"]).get("source_task_id") == task_id]
 
 
-def run_extraction_gate(sdk, records: list[dict]) -> list[dict]:
+def run_extraction_gate(sdk, admin_sdk, records: list[dict]) -> list[dict]:
     results = []
     for rec in records:
         user = "u_" + rec["annotation_id"].lower().replace("-", "_")
         res = sdk.add(rec["messages"], user_id=user, agent_id="a_gate")
         status = wait_terminal(sdk, res["task_id"])
-        extracted = memories_of_task(sdk, user, res["task_id"]) if status == "extracted" else []
+        extracted = memories_of_task(admin_sdk, user, res["task_id"]) if status == "extracted" else []
         negative = not rec["expected_memories"]
         j = judge_extraction(rec["expected_memories"], extracted, negative)
         imp_obs = [{"type": m["type"], "importance": m["importance"]} for m in extracted]
@@ -124,8 +129,8 @@ def run_contradiction_gate(sdk, admin_sdk, records: list[dict]) -> list[dict]:
         t_new = sdk.add([{"role": "user", "text": rec["new_statement"]}],
                         user_id=user, agent_id="a_gate")["task_id"]
         wait_terminal(sdk, t_new)
-        old_mems = memories_of_task(sdk, user, t_old)
-        new_mems = memories_of_task(sdk, user, t_new)
+        old_mems = memories_of_task(admin_sdk, user, t_old)
+        new_mems = memories_of_task(admin_sdk, user, t_new)
         detail = {}
         ok = False
         if not old_mems or not new_mems:
@@ -147,7 +152,7 @@ def run_contradiction_gate(sdk, admin_sdk, records: list[dict]) -> list[dict]:
     return results
 
 
-def run_retrieval_gate(sdk, pool_rec: dict, rt_records: list[dict]) -> dict:
+def run_retrieval_gate(sdk, admin_sdk, pool_rec: dict, rt_records: list[dict]) -> dict:
     user = "u_pool"
     item_to_mid: dict[str, str] = {}
     pool_flags = []
@@ -155,7 +160,7 @@ def run_retrieval_gate(sdk, pool_rec: dict, rt_records: list[dict]) -> dict:
         tid = sdk.add([{"role": "user", "text": item["text"]}],
                       user_id=user, agent_id="a_gate")["task_id"]
         status = wait_terminal(sdk, tid)
-        mems = memories_of_task(sdk, user, tid)
+        mems = memories_of_task(admin_sdk, user, tid)
         if status != "extracted" or not mems:
             pool_flags.append(f"{item['item_id']}:{status}:count={len(mems)}")
         else:
@@ -199,7 +204,8 @@ def gate_summary(name: str, results: list[dict], threshold: float) -> dict:
 
 
 def run_gates(base_config: Path, out_dir: Path, dry_run: bool = False,
-              retrieval_groups=("C",)) -> dict:
+              retrieval_groups=("C",),
+              gates=("extraction", "contradiction", "retrieval")) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     anns = [json.loads(ln) for ln in
@@ -219,7 +225,8 @@ def run_gates(base_config: Path, out_dir: Path, dry_run: bool = False,
     with ExitStack() as stack:
         services = {}
         for g in ("C", "B"):
-            need = g == "C" or (g == "B" and "B" in retrieval_groups)
+            need = (g == "C" and any(k in gates for k in ("extraction", "contradiction"))
+                    or (g in retrieval_groups and "retrieval" in gates))
             if not need:
                 continue
             base, _ = stack.enter_context(launch_service(
@@ -229,19 +236,23 @@ def run_gates(base_config: Path, out_dir: Path, dry_run: bool = False,
             admin = next(k.key for k in cfg.keys if k.role == "admin")
             services[g] = (stack.enter_context(MemServeClient(base, caller)),
                            stack.enter_context(MemServeClient(base, admin)))
-        sdk_c, admin_c = services["C"]
-        ex_res = run_extraction_gate(sdk_c, ex)
-        ct_res = run_contradiction_gate(sdk_c, admin_c, ct)
-        report["gates"]["extraction"] = gate_summary("extraction", ex_res, THRESHOLDS["extraction"])
-        report["gates"]["contradiction"] = gate_summary("contradiction", ct_res, THRESHOLDS["contradiction"])
-        report["details"]["extraction"] = ex_res
-        report["details"]["contradiction"] = ct_res
-        for g in retrieval_groups:
-            sdk_g, _ = services[g]
-            ret = run_retrieval_gate(sdk_g, pool, rt)
-            key = f"retrieval_{g}"
-            report["gates"][key] = gate_summary("retrieval", ret, THRESHOLDS["retrieval"])
-            report["details"][key] = ret
+        if "extraction" in gates:
+            sdk_c, admin_c = services["C"]
+            ex_res = run_extraction_gate(sdk_c, admin_c, ex)
+            report["gates"]["extraction"] = gate_summary("extraction", ex_res, THRESHOLDS["extraction"])
+            report["details"]["extraction"] = ex_res
+        if "contradiction" in gates:
+            sdk_c, admin_c = services["C"]
+            ct_res = run_contradiction_gate(sdk_c, admin_c, ct)
+            report["gates"]["contradiction"] = gate_summary("contradiction", ct_res, THRESHOLDS["contradiction"])
+            report["details"]["contradiction"] = ct_res
+        if "retrieval" in gates:
+            for g in retrieval_groups:
+                sdk_g, admin_g = services[g]
+                ret = run_retrieval_gate(sdk_g, admin_g, pool, rt)
+                key = f"retrieval_{g}"
+                report["gates"][key] = gate_summary("retrieval", ret, THRESHOLDS["retrieval"])
+                report["details"][key] = ret
     (out_dir / "gate_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2),
                                               encoding="utf-8")
     return report
@@ -253,10 +264,13 @@ def main(argv=None) -> int:
     p.add_argument("--out", default="data/eval-gate")
     p.add_argument("--dry-run", action="store_true", help="1 对话 + 1 矛盾 + 2 问句")
     p.add_argument("--retrieval-groups", default="C", help="召回门禁组别（逗号分隔，建议 C,B）")
+    p.add_argument("--gates", default="extraction,contradiction,retrieval",
+                   help="选择门禁（逗号分隔；部分重跑用）")
     args = p.parse_args(argv)
     groups = tuple(g.strip() for g in args.retrieval_groups.split(",") if g.strip())
+    gates = tuple(g.strip() for g in args.gates.split(",") if g.strip())
     report = run_gates(Path(args.base), Path(args.out), dry_run=args.dry_run,
-                       retrieval_groups=groups)
+                       retrieval_groups=groups, gates=gates)
     for name, g in report["gates"].items():
         print(f"{name}: {g['numerator']}/{g['denominator']} = {g['rate']} "
               f"(阈值 {g['threshold']}) pass={g['pass']} uncertain={g['uncertain']}")
