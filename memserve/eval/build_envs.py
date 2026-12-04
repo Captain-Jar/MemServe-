@@ -33,6 +33,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -160,10 +161,13 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def launch_and_verify(toml_path: Path, out_dir: Path, group: str) -> dict:
-    """公开 CLI 子进程启动服务（黑盒）→ 运行证明 → 读生效配置 → 校验 → 停止。"""
-    port = _free_port()
-    log_path = out_dir / f"group_{group.lower()}.log"
+@contextmanager
+def launch_service(toml_path: Path, log_path: Path, port: int | None = None):
+    """公开 CLI 子进程启动服务（黑盒）→ readyz 就绪 → yield (base_url, port) → 停止。
+
+    T5.3 run_eval 复用（评测期间保持运行）；配置非法会 fail-fast，就绪即配置生效证明。
+    """
+    port = port or _free_port()
     with log_path.open("w", encoding="utf-8") as logf:
         proc = subprocess.Popen(
             [sys.executable, "-m", "memserve", "serve",
@@ -176,7 +180,7 @@ def launch_and_verify(toml_path: Path, out_dir: Path, group: str) -> dict:
             ready = False
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
-                    raise RuntimeError(f"{group} 组服务启动失败（退出码 {proc.returncode}），见 {log_path}")
+                    raise RuntimeError(f"服务启动失败（退出码 {proc.returncode}），见 {log_path}")
                 try:
                     if httpx.get(f"{base}/readyz", timeout=2).status_code == 200:
                         ready = True
@@ -185,27 +189,32 @@ def launch_and_verify(toml_path: Path, out_dir: Path, group: str) -> dict:
                     pass
                 time.sleep(0.2)
             if not ready:
-                raise RuntimeError(f"{group} 组服务 30s 内未就绪，见 {log_path}")
-            # 运行证明：sdk 公开接口 whoami（admin Key 取自该组配置）
-            cfg = load_config(toml_path)
-            admin_key = next(k.key for k in cfg.keys if k.role == "admin")
-            with MemServeClient(base, admin_key) as client:
-                who = client.whoami()
-            effective = effective_switches(cfg)  # config.py 公开配置面（01:532 指定读取路径）
-            return {
-                "config_path": str(toml_path),
-                "endpoint": base,
-                "verified_running": True,
-                "whoami": who,
-                "effective": effective,
-                "mismatches": verify_group(group, effective),
-            }
+                raise RuntimeError(f"服务 30s 内未就绪，见 {log_path}")
+            yield base, port
         finally:
             proc.terminate()
             try:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+
+
+def launch_and_verify(toml_path: Path, out_dir: Path, group: str) -> dict:
+    """启动 → 运行证明 → 读生效配置 → 校验 → 停止（AC-020-2）。"""
+    with launch_service(toml_path, out_dir / f"group_{group.lower()}.log") as (base, port):
+        cfg = load_config(toml_path)
+        admin_key = next(k.key for k in cfg.keys if k.role == "admin")
+        with MemServeClient(base, admin_key) as client:
+            who = client.whoami()
+        effective = effective_switches(cfg)  # config.py 公开配置面（01:532 指定读取路径）
+        return {
+            "config_path": str(toml_path),
+            "endpoint": base,
+            "verified_running": True,
+            "whoami": who,
+            "effective": effective,
+            "mismatches": verify_group(group, effective),
+        }
 
 
 def build_envs(base_path: Path, out_dir: Path, launch: bool = True) -> dict:
