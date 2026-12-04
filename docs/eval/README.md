@@ -8,7 +8,7 @@
 | 文件 | 版本 | 状态 | 变更记录 |
 |---|---|---|---|
 | `cases.jsonl` | **v1**（2026-12-05 冻结，55 条） | 已冻结 | `cases.CHANGELOG.md` |
-| `annotations.jsonl` | —（草稿复核中，分 4 批交付） | 未冻结 | `annotations.CHANGELOG.md`（冻结时建立） |
+| `annotations.jsonl` | **v1**（2026-12-05 冻结，51 条记录） | 已冻结 | `annotations.CHANGELOG.md` |
 
 **修订通道**：冻结后允许修订（如 T5.3 judge 校准发现 expected 不可判定），必须走各自
 CHANGELOG 追加版本行（改动条目 / 改后内容 / 理由 / 裁决日期），禁止静默修改。
@@ -59,7 +59,20 @@ CHANGELOG 追加版本行（改动条目 / 改后内容 / 理由 / 裁决日期�
 
 cases.jsonl v1：AI 起草（2026-12-05），用户逐条复核 5 批（确认 52 / 修改 3：RC-05、CU-02、XR-01 /
 删除 0；FG 12 条 expected 统一 no_record 改造；场景标签拆分），2026-12-05 冻结。
-annotations.jsonl：AI 起草，用户复核中（冻结时补记日期与统计）。
+annotations.jsonl v1：AI 起草（2026-12-05），用户逐条复核 4 批（EX 确认 16 / 替换 2 / 修改 1 /
+删除 1 / 新增 1；CT 确认 10 补两句口径；RT 原设计否决重构为共享池后确认 20 + 池 40 确认），
+2026-12-05 冻结。
+
+## annotations.jsonl 字段与判定口径（REQ-027，T5.4 消费）
+
+51 条记录 = extraction 20（17 正例 + 3 边界负例）+ contradiction 10 + retrieval_pool 1 + retrieval 20。
+
+| record_type | 关键字段 | 判定口径 |
+|---|---|---|
+| extraction | messages / expected_memories（type + content_points）/ importance_range（辅助观察，**不计门禁**）/ basis | 类型与内容要点正确率 ≥70%（AC-027-1）；拆合规则见 EX-05/EX-17 judgment_rule（拆多条/合一条要点全含=对，漏要点/多要点=错）；负例=最终入库记忆数 0（不区分未提取与阈值过滤） |
+| contradiction | old_statement / new_statement / expected（superseded/active/adjudicate）/ basis | 裁决正确率 ≥80%（AC-027-2）；前提=同一属性当前值互斥；历史失效≠数据错误；CT-06 历史陈述（「曾…」）不构成矛盾 |
+| retrieval_pool（RP-01） | items 40 条（同域近义 12 四簇 + 异域 28；target_for / distractor_for 归因标注） | 重放：池一次性 add 先于全部问句，三组共用 |
+| retrieval | query / target_pool_item / expected_target / distractor_items / basis | **命中判定（写死）：target_memory_id ∈ Top-3 返回的 memory_id 集合，仅此一条**；Top-3 含其他簇条目不算错；Top-3 召回率 ≥60%（AC-027-3）。40 条+Top-3=前 7.5%，低于门禁是检索质量问题（调权重/阈值），**不降门禁** |
 
 ## 与标注集的关系（用户裁决 2026-12-05）
 

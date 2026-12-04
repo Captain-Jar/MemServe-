@@ -114,3 +114,100 @@ def test_readme_version_and_changelog_exist():
     assert "v1" in readme
     assert (REPO_ROOT / "docs" / "eval" / "cases.CHANGELOG.md").is_file()
     assert (REPO_ROOT / "docs" / "eval" / "review-log.md").is_file()
+
+
+# ---------- 标注集（annotations.jsonl v1，T5.1 冻结；REQ-027 00:349-351） ----------
+
+ANN_PATH = REPO_ROOT / "docs" / "eval" / "annotations.jsonl"
+
+
+def _load_anns():
+    raw = ANN_PATH.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "annotations.jsonl 含 BOM"
+    return [json.loads(ln) for ln in raw.decode("utf-8").splitlines() if ln.strip()]
+
+
+@pytest.fixture(scope="module")
+def anns():
+    return _load_anns()
+
+
+def test_annotation_counts_per_req027(anns):
+    from collections import Counter
+    c = Counter(a["record_type"] for a in anns)
+    assert c["extraction"] == 20   # AC-027-1：20 条标注对话（冻结口径，用户裁决保持 20）
+    assert c["contradiction"] == 10  # AC-027-2：10 组矛盾对
+    assert c["retrieval"] == 20    # AC-027-3：20 条语义问句
+    assert c["retrieval_pool"] == 1  # 共享语料池辅助记录
+
+
+def test_extraction_positives_negatives_and_fields(anns):
+    ex = [a for a in anns if a["record_type"] == "extraction"]
+    pos = [a for a in ex if a["expected_memories"]]
+    neg = [a for a in ex if not a["expected_memories"]]
+    assert len(pos) == 17 and len(neg) == 3  # 3 边界负例（用户裁决：负例是门禁区分度关键）
+    for a in pos:
+        # 辅助观察项：记录级区间，或记忆级各自区间（EX-17 拆分，用户裁决）
+        has_range = a.get("importance_range") or all(m.get("importance_range") for m in a["expected_memories"])
+        assert has_range, a["annotation_id"]
+        assert a.get("basis"), a["annotation_id"]             # 判定依据必填
+        for m in a["expected_memories"]:
+            assert m["type"] in ("preference_identity", "project_context", "conversation_conclusion")
+            assert m["content_points"]
+    for a in neg:
+        assert "入库记忆数 = 0" in a["negative_criteria"]  # 负例统一口径
+    by_id = {a["annotation_id"]: a for a in ex}
+    assert "judgment_rule" in by_id["EX-05"]  # 拆合机器判定规则
+    assert len(by_id["EX-17"]["expected_memories"]) == 2
+    assert all("importance_range" in m for m in by_id["EX-17"]["expected_memories"])  # 各自区间
+
+
+def test_contradiction_fields_and_criteria(anns):
+    ct = [a for a in anns if a["record_type"] == "contradiction"]
+    for a in ct:
+        assert a["old_statement"] and a["new_statement"] and a["basis"]
+        assert a["expected"] == {"old_state": "superseded", "new_state": "active", "action": "adjudicate"}
+        assert "历史失效" in a["basis"]  # 当前值口径（用户裁决）
+    by_id = {a["annotation_id"]: a for a in ct}
+    assert "judgment_rule" in by_id["CT-06"]  # 历史陈述边界
+
+
+def test_retrieval_pool_size_and_references(anns):
+    pool_rec = next(a for a in anns if a["record_type"] == "retrieval_pool")
+    pool = pool_rec["items"]
+    assert 30 <= len(pool) <= 40  # 用户裁决 30~40；v1 = 40
+    assert "judgment_rule" in pool_rec and "gate_criteria_note" in pool_rec
+    item_ids = {i["item_id"] for i in pool}
+    assert len(item_ids) == len(pool)
+    rt = [a for a in anns if a["record_type"] == "retrieval"]
+    rt_ids = {a["annotation_id"] for a in rt}
+    for a in rt:
+        assert a["pool_ref"] == pool_rec["annotation_id"]
+        assert a["target_pool_item"] in item_ids  # target 引用完整
+        assert all(d in item_ids for d in a["distractor_items"])
+        assert a["expected_target"]["target_points"]
+    for i in pool:
+        if i.get("target_for"):
+            assert i["target_for"] in rt_ids
+        assert all(d in rt_ids for d in i.get("distractor_for", []))
+
+
+def test_retrieval_target_unique_per_query(anns):
+    """簇内目标唯一性（用户冻结前核对项）：每条问句在池中有且仅有一个目标条目。"""
+    pool = next(a for a in anns if a["record_type"] == "retrieval_pool")["items"]
+    rt = [a for a in anns if a["record_type"] == "retrieval"]
+    for a in rt:
+        targets = [i for i in pool if i.get("target_for") == a["annotation_id"]]
+        assert len(targets) == 1, f"{a['annotation_id']} 目标不唯一：{[t['item_id'] for t in targets]}"
+        assert targets[0]["item_id"] == a["target_pool_item"]
+
+
+def test_same_domain_cluster_ratio(anns):
+    """同域近义约 1/3（用户裁决构成要求；v1 = 12/40 = 30%）。"""
+    pool = next(a for a in anns if a["record_type"] == "retrieval_pool")["items"]
+    same = sum(1 for i in pool if i.get("same_domain_cluster"))
+    assert 0.25 <= same / len(pool) <= 0.40
+
+
+def test_annotations_changelog_exists():
+    assert (REPO_ROOT / "docs" / "eval" / "annotations.CHANGELOG.md").is_file()
