@@ -230,6 +230,51 @@ def test_internal_switches_separate_namespace(cfg):
         assert "mock" not in section.model_dump()
 
 
+def test_internal_eval_switches_default_true(cfg):
+    """评测四开关默认全开（C 组完整 MemServe；00-需求文档.md:410-419、AC-020-2 :422）。
+
+    T3.1 裁决 2026-12-04：入 [internal]，不计入 33 项（与 keyword_channel 同族）。
+    """
+    assert cfg.internal.importance_enabled is True
+    assert cfg.internal.decay_enabled is True
+    assert cfg.internal.conflict_enabled is True
+    assert cfg.internal.forget_enabled is True
+
+
+def test_internal_eval_switches_toml_override(tmp_path):
+    """四开关可被 toml 覆盖为 false（B 组朴素记忆：四项全关，AC-020-2）。"""
+    toml_file = tmp_path / "b_group.toml"
+    toml_file.write_text(
+        "[internal]\n"
+        "importance_enabled = false\n"
+        "decay_enabled = false\n"
+        "conflict_enabled = false\n"
+        "forget_enabled = false\n",
+        encoding="utf-8",
+    )
+    cfg = load_config(toml_file)
+    assert cfg.internal.importance_enabled is False
+    assert cfg.internal.decay_enabled is False
+    assert cfg.internal.conflict_enabled is False
+    assert cfg.internal.forget_enabled is False
+    # 未覆盖的内部开关不受影响
+    assert cfg.internal.keyword_channel is True
+
+
+def test_internal_eval_switches_env_priority_intact(tmp_path, monkeypatch):
+    """新增四开关后，敏感项环境变量覆盖优先级仍生效（环境变量 > toml > 默认值）。"""
+    toml_file = tmp_path / "mixed.toml"
+    toml_file.write_text(
+        '[llm]\napi_key = "toml-key"\n[internal]\ndecay_enabled = false\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MEMSERVE_LLM_API_KEY", "env-key")
+    cfg = load_config(toml_file)
+    assert cfg.llm.api_key == "env-key"  # env 覆盖仍生效
+    assert cfg.internal.decay_enabled is False  # toml 开关覆盖不受 env 机制影响
+    assert cfg.internal.importance_enabled is True  # 未覆盖项取默认值
+
+
 def test_env_override_priority(tmp_path, monkeypatch):
     """优先级：环境变量 > toml > 默认值（敏感项）。"""
     toml_file = tmp_path / "memserve.toml"

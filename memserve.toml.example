@@ -121,3 +121,9 @@ keyword_channel = true          # M12 关键词通道（评测 B 组置关，Q2�
 mock = false                    # M05 mock 注入（测试模式；记录调用次数与毫秒时间戳）
 degrade = false                 # M12 降级触发（AC-012；恢复后下一请求 degraded=false）
 worker_concurrency = 2          # M06/M04 worker 并发数（AC-025 前提 ≥2）
+# 评测四开关（AC-020-2）：仅评测 B/C 组对照用，默认全开；B 组四项全关 → 朴素记忆（仅向量检索）。
+# 语义实现：重要性/衰减在 M11、冲突在 M07、遗忘在 M14；只影响打分/过滤，不影响落库内容。
+importance_enabled = true       # 关 → importance 恒 1.0，w2 置 0、w1/w3 按比例归一到 1（M11）
+decay_enabled = true            # 关 → freshness 恒 1.0（M11）
+conflict_enabled = true         # 关 → 禁用冲突裁决，矛盾按新条目写入（M07）
+forget_enabled = true           # 关 → 禁用低分归档与保留期清理（M14）

@@ -223,6 +223,15 @@ class InternalSection(_Section):
     mock: bool = False  # M05 mock 注入（测试模式；记录调用次数与毫秒时间戳）
     degrade: bool = False  # M12 降级触发（AC-012；恢复后下一请求 degraded=false）
     worker_concurrency: int = Field(default=2, ge=1)  # M06/M04 worker 并发数（AC-025 前提 ≥2）
+    # 评测四开关（00-需求文档.md:410-419 语义、:422 AC-020-2；T3.1 裁决 2026-12-04 入 [internal]，
+    # 与 keyword_channel 同族：运行时读取、评测 B/C 组对照用）。内部开关，不计入 33 项。
+    # 默认全开（C 组完整 MemServe）；B 组四项全关 → 退化为朴素记忆（仅向量检索）。
+    # 语义实现分散：重要性/衰减在 M11（scoring.py），冲突在 M07，遗忘在 M14（01:181）；
+    # 开关只影响打分/过滤行为，不得影响落库内容。
+    importance_enabled: bool = True  # 关 → importance 恒 1.0，w2 置 0、w1/w3 按比例归一到 1（M11）
+    decay_enabled: bool = True  # 关 → freshness 恒 1.0（M11）
+    conflict_enabled: bool = True  # 关 → 禁用冲突裁决，矛盾按新条目写入、不置 superseded（M07 消费）
+    forget_enabled: bool = True  # 关 → 禁用低分归档与保留期清理（M14 消费）
 
 
 class Config(_Section):
