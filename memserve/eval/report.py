@@ -23,6 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from memserve.eval.report_md import render_markdown
+from memserve.runtime.clock import SystemClock
 
 GROUPS = ("A", "B", "C")
 FORGET_SCENARIO = "no_answer_after_forget"  # AC-022-2 场景键 = cases.jsonl 的 scenario 值
@@ -511,7 +512,8 @@ def build_report(results_paths: list[Path], cost_paths: list[Path], cases_path: 
     return {
         "meta": {
             "schema_version": SCHEMA_VERSION,
-            "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+            # D7：取时经 runtime/clock（SystemClock 生产实现），不直调 datetime.now
+            "generated_at": datetime.fromtimestamp(SystemClock().now_ms() / 1000).astimezone().isoformat(timespec="seconds"),
             "generator": "memserve/eval/report.py", "groups": list(GROUPS),
             "case_count": len(cases), "expected_cell_count": len(cases) * len(GROUPS),
             "cell_count": sum(acc[g]["total"] for g in GROUPS),  # 只数用例集内三组的格

@@ -1,96 +1,121 @@
 # MemServe
 
-智能记忆服务：服务端内置 LLM 调用，负责记忆提取、重要性打分、冲突裁决；差异化价值在可治理的长期记忆——冲突裁决、遗忘、来源追溯。
+可治理的长期记忆服务 —— MCP / HTTP / Python SDK 三端对等（pyproject.toml:6）。
 
-> 状态：设计已评审通过，实现阶段进行中。`Dockerfile` / `docker-compose.yml` / `memserve.toml.example` 等骨架文件在 MS1 创建；本文描述已定死的运行方式（设计依据：`docs/02-design/02-整体架构设计.md` §1.1-13 / §5 D9，2026-12-04 二次修订）。
+服务端内置 LLM 调用，负责记忆提取、重要性打分、冲突裁决；差异化价值在**可治理**：
+冲突裁决留痕、按半衰期遗忘、来源可追溯、软删可恢复。单服务单进程，SQLite 单文件
+即完整事实源，**零额外本地服务进程**（AC-016-1，裸机实测见
+`docs/06-verify/T6.1-裸机验证.md`）；外部 LLM / embedding API 属网络依赖，不计入本地进程。
 
-## 运行形态（三档）
-
-| 档 | 运行方式 | 口径 |
-|---|---|---|
-| 日常开发 | **裸机**：uv venv + `memserve serve`（服务本体约 200~400 MB） | Docker Desktop 用时启动、用完 `wsl --shutdown` 释放内存 |
-| 技术验证 | **容器内实测**（V2/V4/V5/V6/V7，统一镜像 python:3.13-slim） | 性能与兼容性数字以容器为准，不维护两套数字 |
-| 部署 | **容器**：`docker compose up`（单服务单容器，单进程单 worker，无依赖服务） | 不愿装 Docker 的部署者可走裸机 pip install + `memserve serve`（AC-016-1 独立证明） |
-
-修订理由：开发机内存 15.7 GB（实测可用仅 2.3 GB），Docker Desktop 常驻需 1.5~3 GB，统一容器开发必然大量换页。双环境漂移由两条纪律约束：依赖统一经 `pyproject.toml` 声明（uv 锁定）；判定只认容器内数字。
-
-外部依赖：OpenAI 兼容 LLM API 与 embedding API（部署者配置 Key），属网络依赖，不计入本地进程。
-
-## 环境准备（开发机，Windows）
-
-1. **`.wslconfig`（必须，已创建于 `C:\Users\21167\.wslconfig`）**：
-
-   ```ini
-   [wsl2]
-   memory=4GB
-   processors=4
-   swap=2GB
-   ```
-
-   理由：不配置时 WSL2 默认按宿主机 50%（约 7.8 GB）分配内存，在 15.7 GB 开发机上等于必然 OOM。修改后需 `wsl --shutdown` 再启动 Docker Desktop 才生效。
-
-2. **uv**（已装 0.13.0）：裸机开发环境 `uv venv` + `uv sync --extra dev`（依赖以 `pyproject.toml` 为唯一声明，`uv.lock` 入库锁定）。
-3. **PyPI 国内索引（优化项，已配置）**：PyPI 官方实测 986ms 能通但慢，阿里云 109ms、清华 TUNA 136ms。索引配置在 `pyproject.toml` 的 `[[tool.uv.index]]`（阿里云，default）——比在 Dockerfile 里塞 `-i` 干净，且不影响锁文件 hash。裸机 uv 与镜像内 uv 均自动读取；部署者若用 pip，可 `pip install -i https://mirrors.aliyun.com/pypi/simple/ .[server]`。
-4. **Docker 镜像加速器（必需项，中国大陆网络）**：直连 registry-1.docker.io 实测 12 秒超时基本不可用；`docker.m.daocloud.io` 实测 89ms 可用（HTTP 401 属正常鉴权要求）。配置方法：**Docker Desktop → Settings → Docker Engine**，加入（或替换既有未实测条目）后 **Apply & Restart**：
-
-   ```json
-   {
-     "registry-mirrors": ["https://docker.m.daocloud.io"]
-   }
-   ```
-
-   **build 前提醒**：`docker compose build` 前先 `docker images` 确认 python:3.13-slim 仍在本地（本机已有 178 MB，正常无需拉取）；若被清理，需靠加速器拉取。
-5. **Docker Desktop 按需启停**：技术验证/部署时启动（首次可能有向导）；用完 `wsl --shutdown` 释放内存。
-6. **裸机内存看门狗（必须）**：裸机没有容器 OOM 保护，开发期服务经看门狗启动：
-
-   ```bash
-   python scripts/dev_watchdog.py -- memserve serve
-   ```
-
-   每 30 秒检查服务进程 RSS，超过 1.5 GB 记录日志并重启；意外退出自动重启（最小间隔 5 秒）。阈值/周期可调（`--threshold-mb` / `--interval`），日志可落文件（`--log-file`）。
-
-**磁盘事实（记录，暂不迁移）**：Docker 数据在 C 盘 `C:\Users\21167\AppData\Local\Docker\wsl\disk\docker_data.vhdx`（实测已 2.64 GB）；**vhdx 只增不减**，删镜像不归还宿主磁盘，需手动压缩回收。C 盘空闲 374.8 GB、D 盘空闲 252.1 GB（2026-12-04 实测）。
-
-**MS1 环境准备顺序（定死）**：写 `.wslconfig` → 启动 Docker Desktop → 查已有镜像（vhdx 已有 2.64 GB，可能可复用 python:3.13-slim）→ 验证容器能起且限制生效 → 再跑五项验证。
-
-## 容器档挂载策略（compose 定死）
-
-| 内容 | 挂载方式 | 映射 |
-|---|---|---|
-| 源码 | bind mount | `./memserve:/app/memserve` |
-| 前端 | bind mount | `./console:/app/console` |
-| 配置 | bind mount（只读） | `./memserve.toml:/app/memserve.toml:ro` |
-| 数据 | **named volume** | `memserve_data:/app/data` |
-
-**理由**：Windows 上 bind mount 跨文件系统（NTFS → WSL2/VM），SQLite 的小 IO 会明显变慢且 WAL 可能异常；因此数据目录必须用命名卷（Docker 管理的本地文件系统），源码才用 bind mount。容器内 WAL 与命名卷行为由验证项 V7 实测确认（02 §1.2）。
-
-改代码只重启进程（`docker compose restart`），不重建镜像；只有 `pyproject.toml`（依赖）变更才重建（`docker compose up --build`）。
-
-## 资源限制（两层）
-
-- compose 内存上限 **2g**（`mem_limit` / `deploy.resources.limits.memory`）：服务内存泄漏时容器被 OOM kill 而非拖垮 Windows。
-- `.wslconfig` 封顶 WSL2 整体 **4GB / 4 核 / swap 2GB**：开发机 15.7 GB 需同时运行 PyCharm、浏览器、Claude Code。
-
-## 配置（memserve.toml）
-
-复制 `memserve.toml.example` 为 `memserve.toml` 后**必须先填写 admin 与 caller[*] 的 key**，否则启动 fail-fast；模板中的空字符串是有意为之，用于阻止未配置就启动。
-
-敏感项支持环境变量覆盖（优先级 env > toml > 默认值）：`MEMSERVE_LLM_API_KEY` / `MEMSERVE_EMBEDDING_API_KEY` / `MEMSERVE_ADMIN_KEY` / `MEMSERVE_CALLER_KEY`。其中 `MEMSERVE_CALLER_KEY` 仅在 toml 恰有 1 个 caller Key 时覆盖（快速试跑）；**声明了多个 caller Key 时设置该环境变量会拒绝启动**——环境变量无法确定覆盖哪一个，多 Key 场景请仅使用 toml。
-
-## 裸机部署形态（可选交付）
+## 快速开始
 
 ```bash
-pip install .[server]  # server 全量依赖（国内可加 -i https://mirrors.aliyun.com/pypi/simple/）
-memserve serve         # 单命令启动：先回收 running 任务，后开始监听
+cp memserve.toml.example memserve.toml   # 必须先填 admin 与 caller 的 key，否则启动 fail-fast
+docker compose up --build -d           # 容器路径（单服务单容器，端口 8000）
+curl http://127.0.0.1:8000/readyz      # → 200 {"status":"ready",...}
 ```
 
-日常开发（裸机档）：`uv venv` → `uv sync --extra dev` → `python scripts/dev_watchdog.py -- memserve serve`。
+裸机路径（不想装 Docker）：
 
-`memserve mcp-stdio` 由 MCP 客户端拉起（薄代理，要求主服务已在运行，否则明确报错退出）。OS 级服务注册（Windows NSSM/WinSW、Linux systemd）仅文档级可选。
+```bash
+pip install .[server]    # 国内可加 -i https://mirrors.aliyun.com/pypi/simple/
+memserve serve           # 单命令启动：先回收 running 任务，后开始监听
+```
 
-## 文档
+敏感项支持环境变量覆盖（优先级 env > toml > 默认值，机制见 memserve/runtime/config.py:7-10）：
+`MEMSERVE_LLM_API_KEY` / `MEMSERVE_EMBEDDING_API_KEY` / `MEMSERVE_ADMIN_KEY` /
+`MEMSERVE_CALLER_KEY`（后者仅在 toml 恰有 1 个 caller Key 时生效，多 caller 场景设置它会拒绝启动）。
 
-- 需求与设计：`docs/02-design/`（00- 前缀为冻结的需求输入；01~05 为设计产出与评审记录）
-- 计划：`docs/05-plan/01-任务拆解与里程碑.md`（6 里程碑 / 35 任务 / 43.5 人天）
+两条部署路径的完整步骤、挂载策略、资源限制与配置项表见
+**[docs/09-release/部署说明.md](docs/09-release/部署说明.md)**；
+配置逐项说明见 **[docs/09-release/配置参考.md](docs/09-release/配置参考.md)**（从 memserve.toml.example 生成）；
+备份 / 向量重建 / 镜像 tag 规范见 **[docs/09-release/运维手册.md](docs/09-release/运维手册.md)**。
+
+## 三端接入示例
+
+### HTTP（Bearer Key 鉴权）
+
+```bash
+# 受理对话（异步提取，返回 task_id）
+curl -X POST http://127.0.0.1:8000/v1/add \
+  -H "Authorization: Bearer <caller-key>" -H "Content-Type: application/json" \
+  -d '{"messages":[{"role":"user","text":"我以后喝咖啡只喝耶加雪菲"}],"user_id":"u1","agent_id":"a1"}'
+
+# 混合检索（向量 + 关键词双通道）
+curl "http://127.0.0.1:8000/v1/search?query=咖啡偏好&user_id=u1&agent_id=a1&top_k=10" \
+  -H "Authorization: Bearer <caller-key>"
+```
+
+### Python SDK（仅依赖 httpx，`pip install memserve[sdk]`）
+
+```python
+from memserve.adapters.sdk import MemServeClient
+
+client = MemServeClient("http://127.0.0.1:8000", "<caller-key>")
+task = client.add([{"role": "user", "text": "我以后喝咖啡只喝耶加雪菲"}],
+                  user_id="u1", agent_id="a1")          # → {task_id, status:"accepted"}
+hits = client.search("咖啡偏好", user_id="u1", agent_id="a1", top_k=10)
+core = client.get_core(user_id="u1", agent_id="a1")     # 核心记忆包（token 预算内）
+```
+
+### MCP（双传输，5 工具：add / search / get_core / forget / task_status）
+
+- streamable HTTP：`http://127.0.0.1:8000/mcp`（与 FastAPI 同进程挂载，V5 验证 5/5 工具）；
+  跨机访问需显式配置 transport_security（mcp 2.x 默认 DNS rebinding 防护，见 V5 报告）。
+- stdio：`memserve mcp-stdio` 由 MCP 客户端拉起（薄代理，要求主服务已运行）。
+
+管理控制台：`http://127.0.0.1:8000/`（admin Key 登录；记忆六维筛选 / 冲突四要素 /
+来源追溯 / 失败任务重跑，T4.1 容器实测 7/7 页面可操作）。
+
+## 测试与评测（真实数字，出处可查）
+
+| 项 | 结果 | 出处 |
+|---|---|---|
+| AC 总账 | **102/102 通过**（需说明 2 项） | docs/06-verify/T5.6-AC总账.md |
+| 全量 pytest | **772 passed / 0 failed**（78.03s） | docs/06-verify/T6.3-发布验收.md |
+| 三组评测（55 用例 × 3 组 = 165 格） | A 无记忆基线 **11/55 = 20.00%**；B 有记忆无治理 **53/55 = 96.36%**；C 有记忆+治理 **54/55 = 98.18%**；B−A **+0.7636**，C−B **+0.0182** | docs/eval/report.md:8,14-16 |
+| 压测（AC-016-3，容器内同源执行） | 10000 条 / 600s / 5 QPS：3000 请求全成功，**5xx = 0**，P50 147.17ms / **P95 218.11ms** / P99 284.76ms，无崩溃 | scripts/verify/results/T5.6.json |
+| 真实链复验（AC-002-2） | add → 可检索 **1.305s**（阈值 30s），真实 LLM | scripts/verify/results/T5.6-ac002-2-recheck.json |
+| 提取门禁（AC-027-1，双口径） | 机器判定 13/20 = 65.00%（未过）；人工确认 19/20 = 95.00%（达标，最终通过口径） | docs/eval/report.md:50,55 |
+
+解读注意：B−A 中含 A 组回答风格差异的成分（OBS-1），不应全部解读为记忆能力差异
+（docs/eval/report.md:25）。
+
+## 已知局限（如实列出，不藏缺陷）
+
+1. **裁决门禁零余量**（L-1，report.md:82）：AC-027-2 裁决 8/10 = 0.80，阈值恰为 0.80，
+   余量 +0.00；跨次运行可能因 LLM 输出波动翻转。
+2. **程序判定上限受制约**（L-2，report.md:84）：提取门禁程序判定 13/20 = 0.65，
+   uncertain 6/20 为同义改写致要点词不连续；达标依赖人工确认口径（19/20 = 0.95），
+   判定方式待重设计。
+3. **合并吞事实**（OBS-2，report.md:68-69）：高相似记忆合并后 content 只保留一方，
+   另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答
+   「无记录」。属真实系统缺陷（失分格 XR-06/B、XR-10/B、XR-10/C），非 judge 缺陷。
+4. **空泛通过风险**（L-3，report.md:86）：setup 步骤失败会让「不应答出」类用例无记忆
+   可答而被判对；已用 setup_flags 标记控制（本次 0/165 格带标记），需持续监控。
+
+## 目录结构
+
+```
+memserve/            服务本体
+  adapters/          三端适配：http_app/http_routes、mcp_server/mcp_stdio、sdk、auth
+  ingest/            受理与幂等（M03）
+  llm/               模型网关：OpenAI 兼容单接入面 + mock（M05）
+  memory/            提取/路由/打分/清理等记忆流水线
+  retrieval/         混合检索（M12）
+  runtime/           配置/存储/迁移/队列/时钟/bootstrap
+  eval/              离线评测与压测工具链（bench/ac_summary 等）
+console/             管理控制台静态页面
+scripts/             ops（向量重建）/ verify（验收脚本与结果）/ sql（schema 导出）
+tests/               unit / integration / ac（AC 映射元测试）
+docs/                02-design 设计 / 04-api 契约 / 05-plan 计划 / 06-verify 验收
+                     07-code-map 代码地图 / 08-tasks 任务 / 09-release 发布文档 / eval 评测
+```
+
+## 文档索引
+
+- 需求与设计：`docs/02-design/`（00- 前缀为冻结需求输入）
 - API 契约真相源：`docs/04-api/openapi.yaml`（OpenAPI 3.1.0）
+- 发布文档：`docs/09-release/`（部署说明 / 配置参考 / 运维手册）
+- 验收与评测证据：`docs/06-verify/`、`docs/eval/`、`scripts/verify/results/`
 - 项目规则：`docs/rules/`（database_rules.md / api_rules.md）

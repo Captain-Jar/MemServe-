@@ -59,6 +59,9 @@ def _extract_refs(text):
     for match in _PATH_RE.finditer(text):
         # 去掉英文句尾标点（如 "migrations.py." 的尾点）
         ref = match.group(1).rstrip(".,;:")
+        # 去掉 URI 片段（如 report.json#/gates/ac_022_1 的 JSON pointer）：
+        # 片段定位文件内部结构，不是文件系统路径的一部分（T6.3 修复）
+        ref = ref.split("#", 1)[0]
         if "*" in ref:
             continue  # glob 模式（如 docs/rules/*.md）不是具体路径引用
         refs.add(ref)

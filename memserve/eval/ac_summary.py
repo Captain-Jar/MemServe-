@@ -17,6 +17,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from memserve.runtime.clock import SystemClock
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "ac"))  # 与 tests/ac/test_ac_coverage.py 同口径
 import ac_map  # noqa: E402
@@ -138,7 +140,8 @@ def main() -> int:
     noted = [(ac, note) for ac, _m, v, _e, note in rows_ms5
              if "需说明" in v or "缺口" in v or "无数据源" in v]
 
-    now = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z")
+    # D7：取时经 runtime/clock（SystemClock 生产实现），不直调 datetime.now
+    now = datetime.fromtimestamp(SystemClock().now_ms() / 1000).astimezone().strftime("%Y-%m-%d %H:%M %z")
     lines = [
         "# T5.6 · 102/102 AC 总账（MS5 收口）",
         "",
