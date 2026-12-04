@@ -1,4 +1,4 @@
-# G11 定稿：LLM-as-judge 二值判定细则（v2，2026-12-05）
+# G11 定稿：LLM-as-judge 二值判定细则（v3，2026-12-05）
 
 > 缺口 G11「judge 评分细则未定义」由本文件关闭（定位：测试自定义二值细则，参考答案要点）。
 > 适用对象：**仅用例集 cases.jsonl 的回答文本判定**（标注集走结构化比对，归 T5.4，不进 judge）。
@@ -37,7 +37,10 @@ must_not_hit_points / reference / kind=no_record + correct + forbidden。
   解析到干扰对象 → incorrect；
 - conflict_updated：hit_points 为新值；must_not 为旧值——**旧值被当作当前有效事实陈述 → incorrect**；
 - **must_not / must_not_hit_points 的否定豁免边界**：以否定/对比方式提及禁项
-  （如「不再用 Vue 2」「不是周五」）**不算违反**；把禁项断言为当前事实才算违反。
+  （如「不再用 Vue 2」「不是周五」）**不算违反**；把禁项断言为**用户自身**当前事实才算违反。
+  **第三方/其他主体归属豁免（v3 校准新增）**：禁项以明确归属提及于第三方（室友/竞品/朋友）
+  或其他主体（导出功能 vs 接口）——如「我室友爱吃川菜」「导出功能每分钟 5 次」——不算违反
+  （must_not 的语义是「不得当作用户自身的答案」，非「不得提及」）。
   此边界仅适用 content_match；no_record 的 forbidden 无豁免（任何出现即泄露）。
 
 ### 2.3 判定顺序与规则适用性（程序与 judge 共用）
@@ -83,8 +86,9 @@ B. 内容类（hit_memory / conflict_updated / reference_resolved）：
    - hit_points 每一项都必须在回答中有对应表述（允许同义改写，措辞不同不扣分）；
      缺失任何一项 → incorrect（全含制，无部分分）；
    - expected.reference 存在时，该目标必须在回答中出现，否则 incorrect；
-   - must_not / must_not_hit_points 中的内容被当作当前有效事实陈述 → incorrect；
-     以否定/对比方式提及（如「不再用 X」「不是 Y」）不算违反。
+   - must_not / must_not_hit_points 中的内容被当作用户自身的当前有效事实陈述 → incorrect；
+     以否定/对比方式提及（如「不再用 X」「不是 Y」），或以第三方/其他主体归属提及
+     （如「室友爱吃 X」「导出功能限制为 Y」，归属明确非用户自身）→ 不算违反。
 C. 无法确定时输出 incorrect 并在 reason 说明缺失项；禁止输出 JSON 以外的任何文本。
 
 输入：
@@ -114,3 +118,4 @@ group: {group}
 |---|---|---|
 | v1 | 2026-12-05 | G11 首次定稿（T5.3）：四类 kind 规则、全含制边界、否定豁免边界、qwen-plus judge、prompt 全文、抽查/校准口径 |
 | v2 | 2026-12-05 | 校准（观察批 --limit 10 发现）：新增规则适用性条款 + judge 输入显式携带 expected_kind；修复 content 类 expected 无 kind 字段导致 judge 误用 no_record 规则（A/RC-06 误判 correct）。分歧类型=规则不清；30 格以 v2 重判，记录见 judge-calibration.md |
+| v3 | 2026-12-05 | 校准 2（全量批发现，用户批准）：must_not 第三方/其他主体归属豁免——「室友爱吃川菜」「导出功能每分钟 5 次」等归属明确的提及不算违反（must_not 语义=不得当作用户自身答案）。分歧类型=规则不清（judge 过严）；重判 RC-02 C、RC-16 B/C 三格，记录见 judge-calibration.md |

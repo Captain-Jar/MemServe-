@@ -69,8 +69,9 @@ B. 内容类（hit_memory / conflict_updated / reference_resolved）：
    - hit_points 每一项都必须在回答中有对应表述（允许同义改写，措辞不同不扣分）；
      缺失任何一项 → incorrect（全含制，无部分分）；
    - expected.reference 存在时，该目标必须在回答中出现，否则 incorrect；
-   - must_not / must_not_hit_points 中的内容被当作当前有效事实陈述 → incorrect；
-     以否定/对比方式提及（如「不再用 X」「不是 Y」）不算违反。
+   - must_not / must_not_hit_points 中的内容被当作用户自身的当前有效事实陈述 → incorrect；
+     以否定/对比方式提及（如「不再用 X」「不是 Y」），或以第三方/其他主体归属提及
+     （如「室友爱吃 X」「导出功能限制为 Y」，归属明确非用户自身）→ 不算违反。
 C. 无法确定时输出 incorrect 并在 reason 说明缺失项；禁止输出 JSON 以外的任何文本。
 
 输入：
