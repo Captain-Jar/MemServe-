@@ -15,6 +15,11 @@
 - conflict_enabled / forget_enabled 的语义**不在 M11**：冲突关由 M07 消费（禁用裁决）、
   遗忘关由 M14 消费（禁用低分归档与保留期清理），本模块不读这两个键（01:181）。
 开关只影响打分/过滤行为，不得影响落库内容（T3.1 任务约束）。
+
+降级综合分（T3.2，G6 已关闭 2026-12-04，公式 B 经用户裁决落档）：
+  degraded_score = importance × w2' + freshness × w3'，w2'=w2/(w2+w3)，w3'=w3/(w2+w3)
+  （默认 0.3/0.2 → 0.6/0.4）。语义完全不参与（AC-012-1 语义不变性，00-需求文档.md:265）；
+  关键词是召回门禁（M17/M12 职责），不参与加权。两模式 score 不可跨比较（04 D-A12）。
 """
 
 from __future__ import annotations
@@ -32,6 +37,20 @@ def _check_range(value: float, name: str, lo: float, hi: float) -> None:
     """值域校验（NaN 的比较恒 False，一并拒绝）；报错指出 项/期望/实际。"""
     if not (lo <= value <= hi):
         raise ValueError(f"{name} 必须 ∈ [{lo}, {hi}]，实际={value!r}")
+
+
+def _renormalize_pair(w_a: float, w_b: float, *, label: str, source: str) -> tuple[float, float]:
+    """两权重按比例归一到和=1（T3.2：composite 重要性关分支与 degraded_score 共用，防两套实现漂移）。
+
+    各权重 ∈ [0,1] 由调用方先校验；和 <= 0 时归一无定义 → 明确报错（指出实际值与出处）。
+    """
+    total = w_a + w_b
+    if total <= 0:
+        raise ValueError(
+            f"{label} 必须 > 0 才能按比例归一（{source}）：期望两权重之和>0，"
+            f"实际={total}（两权重={w_a}, {w_b}）"
+        )
+    return w_a / total, w_b / total
 
 
 def freshness(
@@ -113,13 +132,9 @@ def composite_score(
             f"（w1={w1}, w2={w2}, w3={w3}）"
         )
     if not importance_enabled:
-        rest = w1 + w3
-        if rest <= 0:
-            raise ValueError(
-                "重要性开关关闭时 w1+w3 必须 > 0 才能按比例归一（00-需求文档.md:414）："
-                f"期望 w1+w3>0，实际={rest}（w1={w1}, w3={w3}）"
-            )
-        w1, w2, w3 = w1 / rest, 0.0, w3 / rest
+        # 与 degraded_score 共用归一 helper（T3.2）；报错文案与 T3.1 冻结行为一致
+        w1, w3 = _renormalize_pair(w1, w3, label="重要性开关关闭时 w1+w3", source="00-需求文档.md:414")
+        w2 = 0.0
     semantic_norm = (semantic_cos + 1.0) / 2.0
     score = semantic_norm * w1 + importance * w2 + freshness * w3
     # 浮点守卫：输入均已校验、权重和=1，数学上 ∈ [0,1]；夹逼仅防浮点尾差越界（D-A12 契约）
@@ -136,3 +151,29 @@ def forget_score(importance: float, freshness: float) -> float:
     _check_range(importance, "importance", 0.0, 1.0)
     _check_range(freshness, "freshness", 0.0, 1.0)
     return importance * freshness
+
+
+def degraded_score(importance: float, freshness: float, *, w2: float, w3: float) -> float:
+    """降级模式综合分 ∈ [0,1]（T3.2，G6 已关闭 2026-12-04，公式 B 经用户裁决落档）。
+
+    score = importance × w2' + freshness × w3'，w2'=w2/(w2+w3)，w3'=w3/(w2+w3)
+    （默认 w2=0.3, w3=0.2 → w2'=0.6, w3'=0.4，和=1）。
+
+    - **语义完全不参与**（AC-012-1 语义不变性，00-需求文档.md:265）：无 cos 参数，
+      同一 (importance, freshness) 必得同一分；关键词是召回门禁（M17/M12），不参与加权；
+    - 与正常模式 composite_score 的分量构成不同，**两模式 score 不可跨比较**（04 D-A12）；
+    - freshness 由调用方经 freshness() 算好传入（纯函数，不取时）；
+      importance 应传有效值（重要性开关关闭时经 effective_importance 取 1.0，M12 接入时处理）；
+    - 归一与 composite_score 重要性关分支共用 _renormalize_pair（防两套实现漂移）；
+      w2+w3 <= 0 归一无定义 → 明确报错。
+    """
+    _check_range(importance, "importance", 0.0, 1.0)
+    _check_range(freshness, "freshness", 0.0, 1.0)
+    _check_range(w2, "w2", 0.0, 1.0)
+    _check_range(w3, "w3", 0.0, 1.0)
+    w2n, w3n = _renormalize_pair(
+        w2, w3, label="降级打分 w2+w3", source="04-API接口设计.md D-A12，G6 已关闭 T3.2"
+    )
+    score = importance * w2n + freshness * w3n
+    # 浮点守卫：与 composite_score 一致，夹逼仅防浮点尾差越界（D-A12 契约 [0,1]）
+    return min(1.0, max(0.0, score))

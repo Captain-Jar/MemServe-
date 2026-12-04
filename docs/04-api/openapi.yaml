@@ -1070,7 +1070,10 @@ components:
             降级模式（degraded=true）下 score 的分量构成不同（缺语义相似项），
             不可与正常模式的 score 跨模式比较；调用方若用 score 做阈值过滤，
             降级期间结果会显著偏移（D-A12 锐化）。当前处于哪种模式由 degraded 布尔标记告知。
-            降级加权公式随 G6 声明（M12）。
+            降级公式（G6 已关闭，T3.2 定稿）：score = importance×w2' + freshness×w3'，
+            其中 w2'=w2/(w2+w3)、w3'=w3/(w2+w3)（默认 w2=0.3、w3=0.2 → w2'=0.6、w3'=0.4，和=1）。
+            语义完全不参与（AC-012-1 语义不变性）；关键词仅为召回门禁，不参与加权。
+            实现：memserve/memory/scoring.py degraded_score（M11）。
         source_ref:
           $ref: '#/components/schemas/SourceRef'
     CoreMemoryItem:
@@ -1248,6 +1251,8 @@ components:
           description: >-
             降级标记（AC-012-1/2/3，不粘滞）：告知调用方当前结果处于正常模式还是降级模式；
             两种模式的 score 分量构成不同，不可跨模式比较（见 score 字段说明，D-A12）。
+            degraded=true 时 score = importance×w2' + freshness×w3'（w2'=w2/(w2+w3)、
+            w3'=w3/(w2+w3)，默认 0.6/0.4；G6 已关闭，T3.2 定稿），语义项不参与。
     CoreData:
       type: object
       required: [memories, token_count]

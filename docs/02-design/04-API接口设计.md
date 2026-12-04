@@ -327,7 +327,7 @@ MCP 工具数自检：add / search / get_core / forget / task_status = 5，治�
 | D-A7 | MCP forget 片段分支无公共 HTTP 端点；≥2 命中返回工具结果候选列表（非错误），0 命中 not_found | REQ-001 对等边界（片段 forget 仅 MCP）；AC-001-6 三分支语义 |
 | D-A8 | search / get_core 用 GET，add 用 POST | 读无副作用（api_rules §2.3）；幂等键放请求体（§6.6） |
 | D-A11（**锐化**） | 治理列表 namespace 省略 = 全部已声明。**state 参数非对称**：/v1/* 省略 = 默认仅 active、调用方显式传值 = 403（管理员显式传值 = 过滤）；/admin/memories 省略 = 不过滤（返回 active/superseded/archived/deleted 四态）、显式传值 = 过滤。非对称已写入 openapi 两处参数 description，**实现时不得统一成「都不过滤」或「都默认 active」** | 管理员治理面与调用方默认检索语义区分；AC-016-4 约束的是调用方读路径；治理面必须可见非 active（否则 restore/清理审计无从下手） |
-| D-A12（**锐化**） | score 值域 [0,1]；降级路径 score 语义随 G6 声明。**降级模式下 score 分量构成不同（缺语义相似项），不可与正常模式跨模式比较**；调用方用 score 做阈值过滤时降级期间结果会显著偏移；degraded 布尔标记用于告知调用方当前处于哪种模式。已写入 openapi 的 score / degraded 字段 description | 权重和 = 1（AC-008-4）；降级加权公式在 M12 设计声明（G6）；跨模式比较警示防止调用方误用 |
+| D-A12（**锐化**） | score 值域 [0,1]；**降级公式已定稿（G6 已关闭，T3.2，2026-12-04 用户裁决公式 B）**：score = importance×w2' + freshness×w3'，w2'=w2/(w2+w3)、w3'=w3/(w2+w3)（默认 0.3/0.2 → 0.6/0.4，和=1）；语义完全不参与（AC-012-1 语义不变性），关键词仅为召回门禁不参与加权；实现于 M11 scoring.degraded_score。**降级模式下 score 分量构成不同（缺语义相似项），不可与正常模式跨模式比较**；调用方用 score 做阈值过滤时降级期间结果会显著偏移；degraded 布尔标记用于告知调用方当前处于哪种模式。已写入 openapi 的 score / degraded 字段 description | 权重和 = 1（AC-008-4）；降级加权公式见左（G6 已关闭，落档 T3.2 代码地图）；跨模式比较警示防止调用方误用 |
 
 ### 5.2 已裁决问题（2026-12-04）
 

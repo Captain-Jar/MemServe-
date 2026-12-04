@@ -17,6 +17,7 @@ import pytest
 from memserve.memory.scoring import (
     MEMORY_TYPES,
     composite_score,
+    degraded_score,
     effective_importance,
     forget_score,
     freshness,
@@ -373,3 +374,99 @@ def test_fake_clock_instances_isolated():
     kwargs = dict(project_half_life_days=HL_PROJECT, conclusion_half_life_days=HL_CONCLUSION)
     assert freshness("project_context", 0, a.now_ms(), **kwargs) == pytest.approx(0.5, abs=1e-12)
     assert freshness("project_context", 0, b.now_ms(), **kwargs) == pytest.approx(1.0, abs=1e-12)
+
+
+# ---------- T3.2：降级综合分（G6 已关闭，公式 B；AC-012-1 语义不变性，00-需求文档.md:265） ----------
+
+
+def _degraded(importance: float, fresh: float, w2: float = W2, w3: float = W3) -> float:
+    return degraded_score(importance, fresh, w2=w2, w3=w3)
+
+
+def test_degraded_ac012_1_semantic_invariance_strict_equal():
+    """AC-012-1 核心判据：A/B 两条记忆语义完全不同但 (importance, freshness) 相同 → 分严格相等。
+
+    降级打分无 cos 参数，语义结构性不参与；同一浮点输入必须同一浮点输出（==，非容差）。
+    """
+    score_a = _degraded(0.8, 0.8)  # 记忆 A：内容含查询词
+    score_b = _degraded(0.8, 0.8)  # 记忆 B：内容含查询词，与 A 语义完全不同
+    assert score_a == score_b  # 严格相等；不等 → 语义仍在参与
+
+
+def test_degraded_counterexample_importance_participates():
+    """反例：C(0.8, 0.8) 与 D(0.5, 0.8) → score(C) > score(D)，证明重要性确实参与。"""
+    assert _degraded(0.8, 0.8) > _degraded(0.5, 0.8)
+
+
+def test_degraded_counterexample_freshness_participates():
+    """反例：新鲜度确实参与（防「只按 importance 排序」写歪）。"""
+    assert _degraded(0.8, 0.8) > _degraded(0.8, 0.5)
+
+
+def test_degraded_default_weights_renormalized():
+    """边界：w2=0.3, w3=0.2 → w2'=0.6, w3'=0.4，和=1（容差 1e-9）。用极值输入分离观测。"""
+    w2_eff = _degraded(1.0, 0.0)  # → w2'
+    w3_eff = _degraded(0.0, 1.0)  # → w3'
+    assert w2_eff == pytest.approx(0.6, abs=1e-9)
+    assert w3_eff == pytest.approx(0.4, abs=1e-9)
+    assert w2_eff + w3_eff == pytest.approx(1.0, abs=1e-9)
+
+
+def test_degraded_w2_zero_score_is_freshness():
+    """边界：w2=0, w3=0.2 → w2'=0, w3'=1，score = freshness。"""
+    for fr in (0.0, 0.3, 0.8, 1.0):
+        assert _degraded(0.9, fr, w2=0.0, w3=0.2) == pytest.approx(fr, abs=1e-12)
+
+
+def test_degraded_w3_zero_score_is_importance():
+    """边界：w2=0.3, w3=0 → w2'=1, w3'=0，score = importance。"""
+    for imp in (0.0, 0.3, 0.8, 1.0):
+        assert _degraded(imp, 0.9, w2=0.3, w3=0.0) == pytest.approx(imp, abs=1e-12)
+
+
+def test_degraded_both_weights_zero_rejected():
+    """边界：w2=0, w3=0 → 归一无定义，明确报错（指出实际值与出处）。"""
+    with pytest.raises(ValueError, match="w2\\+w3 必须 > 0") as exc_info:
+        _degraded(0.5, 0.5, w2=0.0, w3=0.0)
+    msg = str(exc_info.value)
+    assert "实际=0" in msg
+    assert "D-A12" in msg  # 出处
+
+
+def test_degraded_extremes():
+    """边界：importance=0, freshness=0 → 0；importance=1, freshness=1 → 1。"""
+    assert _degraded(0.0, 0.0) == pytest.approx(0.0, abs=1e-12)
+    assert _degraded(1.0, 1.0) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_degraded_weights_scale_invariant():
+    """归一只看比例：w2/w3 同乘正常数不改变 score（0.3/0.2 与 0.6/0.4 等价）。"""
+    assert _degraded(0.7, 0.4, w2=0.3, w3=0.2) == pytest.approx(
+        _degraded(0.7, 0.4, w2=0.6, w3=0.4), abs=1e-12
+    )
+
+
+def test_degraded_cross_mode_scores_differ_by_design():
+    """两模式不可跨比较（D-A12）：同一 (importance, freshness) 加语义项后分不同——设计如此，非 bug。"""
+    normal = _score(0.9, 0.8, 0.8)   # 0.95×0.5 + 0.8×0.3 + 0.8×0.2 = 0.875
+    degraded = _degraded(0.8, 0.8)   # 0.8×0.6 + 0.8×0.4 = 0.8
+    assert abs(normal - degraded) > 0.01
+
+
+def test_degraded_invalid_inputs_rejected():
+    with pytest.raises(ValueError, match="importance"):
+        _degraded(1.2, 0.5)
+    with pytest.raises(ValueError, match="freshness"):
+        _degraded(0.5, -0.1)
+    with pytest.raises(ValueError, match="w2"):
+        _degraded(0.5, 0.5, w2=-0.1, w3=0.3)
+    with pytest.raises(ValueError, match="w3"):
+        _degraded(0.5, 0.5, w2=0.3, w3=1.5)
+    with pytest.raises(ValueError, match="importance"):
+        _degraded(float("nan"), 0.5)
+
+
+def test_degraded_range_guard():
+    for imp in (0.0, 0.25, 0.5, 0.75, 1.0):
+        for fr in (0.0, 0.25, 0.5, 0.75, 1.0):
+            assert 0.0 <= _degraded(imp, fr) <= 1.0
