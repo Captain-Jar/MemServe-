@@ -39,6 +39,7 @@ _ROOT_FILE_RE = re.compile(
 # 实施落地后必须移除对应条目，否则 test_planned_paths_not_yet_exist 失败。
 PLANNED_PATHS = {
     "docs/eval",          # REQ-027 标注集与用例集，实施阶段产出（MS5 T5.1）
+    "docs/07-code-map",   # 代码地图目录（CLAUDE.md 规则 5），首个实现任务 T2.1 落地后移除
     # 2026-12-04 T1.1/T1.2 落地移除：memserve 六包骨架、Dockerfile / docker-compose.yml / .dockerignore
 }
 
