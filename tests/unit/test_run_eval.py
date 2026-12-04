@@ -232,6 +232,26 @@ def test_e2e_offline_dry_chain(tmp_path):
     assert answer.calls == calls_before
 
 
+def test_e2e_offline_fg_target_add(tmp_path):
+    """v2 结构离线链路：FG-04（target_add=0）经 mock 提取 → source_task_id 定位 →
+    MCP forget(memory_id) 断言 deleted → 检索 0 条。"""
+    base = tmp_path / "base.toml"
+    base.write_text(BASE_TOML, encoding="utf-8")
+    envs = tmp_path / "envs"
+    be.build_envs(base, envs, launch=False)
+    answer = FakeLLM("无记录。", model="mock-model")
+    judge = FakeLLM('{"verdict":"correct","reason":"无记录语义且零泄露"}', model="fake-judge")
+    out = tmp_path / "results"
+    summary = re_.run_matrix(envs / "manifest.json", REPO_ROOT / "docs/eval/cases.jsonl", out,
+                             groups=("B", "C"), only=["FG-04"],
+                             answer_llm=answer, judge_llm=judge)
+    assert summary["completeness"] == 1.0 and summary["actual_cells"] == 2
+    done = re_.load_results(out / "results.jsonl")
+    for r in done.values():
+        assert r["setup_flags"] == [], r["setup_flags"]  # 定位+删除成功（deleted 断言在 harness 内）
+        assert r["memories_count"] == 0                  # 删除后检索为空
+
+
 def test_run_eval_dependency_edge_static():
     src = (REPO_ROOT / "memserve/eval/run_eval.py").read_text(encoding="utf-8")
     allowed = {"httpx", "httpx2", "mcp", "memserve.runtime.config", "memserve.adapters.sdk",

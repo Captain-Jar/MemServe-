@@ -157,31 +157,67 @@ def wait_terminal(sdk: MemServeClient, task_id: str, timeout: float = 90.0) -> s
     return "timeout"
 
 
-async def _mcp_forget(mcp_url: str, key: str, user: str, agent: str, fragment: str) -> bool:
-    """forget 片段为 MCP 独有工具（04:227），经公开 MCP 协议客户端调用（黑盒）。"""
+async def _mcp_forget(mcp_url: str, key: str, user: str, agent: str,
+                      fragment: str | None = None, memory_id: str | None = None) -> tuple[bool, dict | str]:
+    """forget 为 MCP 工具（片段独有 04:227；memory_id 分支与核心删除等价），公开协议客户端黑盒调用。"""
+    args = {"user_id": user, "agent_id": agent}
+    if fragment is not None:
+        args["fragment"] = fragment
+    else:
+        args["memory_id"] = memory_id
     async with httpx2.AsyncClient(headers={"Authorization": f"Bearer {key}"}) as client:
         async with streamable_http_client(mcp_url, http_client=client) as (r, w):
             async with ClientSession(r, w) as session:
                 await session.initialize()
-                res = await session.call_tool("forget", {
-                    "user_id": user, "agent_id": agent, "fragment": fragment})
-                return not res.is_error
+                res = await session.call_tool("forget", args)
+                if res.is_error:
+                    return False, res.content[0].text if res.content else "error"
+                payload = res.structured_content
+                if payload is None and res.content:
+                    try:
+                        payload = json.loads(res.content[0].text)
+                    except (json.JSONDecodeError, AttributeError):
+                        payload = res.content[0].text
+                return True, payload
+
+
+def _memories_of_add(sdk: MemServeClient, user: str, task_id: str) -> list[str]:
+    """定位某 add 步提取出的记忆（source_task_id 关联，用户维度公开读取面——caller Key 可用）。"""
+    items = sdk.list_user_memories(user, page_size=100)["items"]
+    return [m["memory_id"] for m in items
+            if sdk.get_user_memory(user, m["memory_id"]).get("source_task_id") == task_id]
 
 
 def replay_setup(sdk: MemServeClient, mcp_url: str, key: str, case: dict) -> list[str]:
     user, agent = case_scope(case["case_id"])
     flags = []
+    add_tasks: dict[int, str] = {}
     for i, step in enumerate(case["setup"]):
         if step["action"] == "add":
             res = sdk.add(step["messages"], user_id=user, agent_id=agent,
                           idempotency_key=f"{case['case_id']}-s{i}")
             status = wait_terminal(sdk, res["task_id"])
+            add_tasks[i] = res["task_id"]
             if status != "extracted":
                 flags.append(f"setup_add_{i}:{status}")
         elif step["action"] == "forget":
-            ok = asyncio.run(_mcp_forget(mcp_url, key, user, agent, step["fragment"]))
-            if not ok:
-                flags.append(f"setup_forget_{i}:error")
+            if "target_add" in step:
+                # v2 结构（用户裁决 2026-12-05）：memory_id 精确删除——经 target_add 的
+                # task_id → source_task_id 定位记忆，逐条 forget(memory_id) 并断言 deleted。
+                tid = add_tasks.get(step["target_add"])
+                mids = _memories_of_add(sdk, user, tid) if tid else []
+                if not mids:
+                    flags.append(f"setup_forget_{i}:target_empty")  # 提取 0 条 → 停止条件，报告
+                for mid in mids:
+                    ok, payload = asyncio.run(_mcp_forget(mcp_url, key, user, agent, memory_id=mid))
+                    action = payload.get("action") if isinstance(payload, dict) else None
+                    if not ok or action != "deleted":
+                        flags.append(f"setup_forget_{i}:{mid}:{action or payload}")
+            else:
+                ok, payload = asyncio.run(_mcp_forget(mcp_url, key, user, agent,
+                                                      fragment=step["fragment"]))
+                if not ok:
+                    flags.append(f"setup_forget_{i}:error")
     return flags
 
 
@@ -289,13 +325,16 @@ def select_stratified(cases: list, n: int) -> list:
 
 def run_matrix(manifest_path: Path, cases_path: Path, out_dir: Path,
                groups=GROUPS, limit: int | None = None, dry_run: bool = False,
+               only: list[str] | None = None,
                answer_llm=None, judge_llm=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     assert_same_answering_model(manifest)
     cases = [json.loads(ln) for ln in Path(cases_path).read_text(encoding="utf-8").splitlines() if ln.strip()]
-    if dry_run:
+    if only:
+        cases = [c for c in cases if c["case_id"] in only]
+    elif dry_run:
         cases = [c for c in cases if c["case_id"] in DRY_RUN_CASES]
     elif limit:
         cases = select_stratified(cases, limit)
@@ -418,6 +457,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="3 条验证链路（RC-01/CU-01/FG-01）")
     p.add_argument("--limit", type=int, default=None,
                    help="分层抽样 N 条（kind 配额 4:3:2:1，no_record 含边界负例；非顺序前 N）")
+    p.add_argument("--only", default=None, help="逗号分隔 case_id，只跑指定用例（变更验证单跑）")
     p.add_argument("--spotcheck", action="store_true", help="产出人工抽查表")
     p.add_argument("--calibrate", action="store_true", help="读已填抽查表算一致率")
     args = p.parse_args(argv)
@@ -432,8 +472,9 @@ def main(argv=None) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if not result["calibration_required"] else 1
     groups = tuple(g.strip() for g in args.groups.split(",") if g.strip())
+    only = [s.strip() for s in args.only.split(",")] if args.only else None
     summary = run_matrix(Path(args.manifest), Path(args.cases), out,
-                         groups=groups, limit=args.limit, dry_run=args.dry_run)
+                         groups=groups, limit=args.limit, dry_run=args.dry_run, only=only)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
     return 0 if summary["completeness"] == 1.0 else 1
 

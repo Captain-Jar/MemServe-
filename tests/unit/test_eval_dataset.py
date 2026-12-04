@@ -83,18 +83,26 @@ def test_expected_kind_valid(cases):
 
 
 def test_setup_replayable(cases):
-    """setup 动作序列可重放：add 带合法 messages；forget 带非空 fragment。"""
+    """setup 动作序列可重放：add 带合法 messages；forget 带 fragment 或 target_add（v2 结构，
+    用户裁决 2026-12-05：memory_id 精确删除经 target_add 引用前序 add 步）。"""
     for c in cases:
         assert isinstance(c["setup"], list) and c["setup"], c["case_id"]
-        for step in c["setup"]:
+        add_indices = set()
+        for i, step in enumerate(c["setup"]):
             act = step.get("action")
             assert act in ("add", "forget"), f"{c['case_id']} 未知动作 {act}"
             if act == "add":
+                add_indices.add(i)
                 msgs = step.get("messages")
                 assert msgs and all(m.get("role") in ("user", "assistant") and m.get("text")
                                     for m in msgs), c["case_id"]
             else:
-                assert step.get("fragment"), c["case_id"]
+                has_frag, has_target = "fragment" in step, "target_add" in step
+                assert has_frag != has_target, f"{c['case_id']} forget 须恰含 fragment 或 target_add 之一"
+                if has_frag:
+                    assert step["fragment"], c["case_id"]
+                else:
+                    assert step["target_add"] in add_indices, f"{c['case_id']} target_add 引用无效"
 
 
 def test_query_non_empty_chinese(cases):
