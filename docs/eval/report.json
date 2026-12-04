@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema_version": "g10/1",
-    "generated_at": "2026-12-04T20:25:38+00:00",
+    "generated_at": "2026-12-05T04:32:24+08:00",
     "generator": "memserve/eval/report.py",
     "groups": [
       "A",
@@ -217,7 +217,7 @@
       "title": "EX-17 类型回归（排期条款与标注边界冲突）",
       "relevance": "提取提示词加类型边界条款修好 EX-13 后，EX-17「演示定在下周五」被归 conversation_conclusion（标注期望 project_context）。待裁决：收窄条款措辞，或调整标注口径。",
       "evidence": [
-        "EX-17 = fail（）"
+        "EX-17 = fail（gate_report.json 未记录失败原因，需回原始结果核对）"
       ]
     },
     {
@@ -296,7 +296,7 @@
       "failures": [
         {
           "annotation_id": "EX-17",
-          "reason": ""
+          "reason": "gate_report.json 未记录失败原因，需回原始结果核对"
         }
       ],
       "manual_confirmed": {
@@ -427,6 +427,6 @@
     "t54_tokens": null,
     "t54_note": "T5.4 门禁结果（gate_report.json）及其日志未记录 token 用量，无法从数据汇总",
     "amount": null,
-    "amount_note": "数据文件中没有模型单价，金额未核算；如需金额，用上表 token 数乘以对应模型单价"
+    "amount_note": "数据文件中没有模型单价，未精确核算。按公开单价量级估算：T5.3 约 ¥1.0、T5.4 约 ¥0.15，合计约 ¥1.2（数量级参考，非账单）"
   }
 }

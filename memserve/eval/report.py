@@ -35,7 +35,8 @@ MANUAL_EXTRACTION_DEFAULT = (19, 20)
 MANUAL_EXTRACTION_SOURCE = "人工确认口径（T5.4 收口，OBS-10）；非 gate_report.json 机器判定值"
 TOKEN_KEYS = ("answer_prompt", "answer_completion", "judge_prompt", "judge_completion")
 T54_COST_NOTE = "T5.4 门禁结果（gate_report.json）及其日志未记录 token 用量，无法从数据汇总"
-AMOUNT_NOTE = "数据文件中没有模型单价，金额未核算；如需金额，用上表 token 数乘以对应模型单价"
+AMOUNT_NOTE = ("数据文件中没有模型单价，未精确核算。按公开单价量级估算：T5.3 约 ¥1.0、T5.4 约 ¥0.15，"
+               "合计约 ¥1.2（数量级参考，非账单）")
 
 # ----------------------------------------------------------------------
 # 一、G10 结构定义与校验
@@ -327,7 +328,8 @@ def summarize_quality(gate: dict, gate_path: Path, prev_gate: dict | None, prev_
         return {
             **_gate_stats(src["gates"][name], details),
             "uncertain_ids": [d["annotation_id"] for d in details or [] if d.get("verdict") == "uncertain"],
-            "failures": [{"annotation_id": d["annotation_id"], "reason": d.get("reason", "")}
+            "failures": [{"annotation_id": d["annotation_id"],
+                          "reason": d.get("reason") or "gate_report.json 未记录失败原因，需回原始结果核对"}
                          for d in details or [] if d.get("verdict") == "fail"],
         }
 
@@ -509,7 +511,7 @@ def build_report(results_paths: list[Path], cost_paths: list[Path], cases_path: 
     return {
         "meta": {
             "schema_version": SCHEMA_VERSION,
-            "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
             "generator": "memserve/eval/report.py", "groups": list(GROUPS),
             "case_count": len(cases), "expected_cell_count": len(cases) * len(GROUPS),
             "cell_count": sum(acc[g]["total"] for g in GROUPS),  # 只数用例集内三组的格

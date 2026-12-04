@@ -130,7 +130,9 @@ def render_markdown(report: dict) -> str:
     add("|---|---|---|---|---|")
     manual = ext["manual_confirmed"]
     add(f"| AC-027-1 提取 | {_frac(ext)}（uncertain {ext['uncertain']}，fail {ext['fail']}） | "
-        f"{_pct(ext['threshold'])} | {_frac(manual) if manual else '未提供'} | {_yes(ext['pass'])} |")
+        f"{_pct(ext['threshold'])} | {_frac(manual) if manual else '未提供'} | "
+        + (f"最终{'通过' if manual['pass'] else '未通过'}（人工口径）；机器口径{_yes(ext['pass'])}"
+           if manual else _yes(ext['pass'])) + " |")
     add(f"| AC-027-2 裁决 | {_frac(con)}（uncertain {con['uncertain']}，fail {con['fail']}） | "
         f"{_pct(con['threshold'])} | — | {_yes(con['pass'])} |")
     for g in sorted(ret["groups"]):
@@ -149,8 +151,10 @@ def render_markdown(report: dict) -> str:
         if fails:
             add(f"- {g} 组召回失败：" + "；".join(
                 f"{f['annotation_id']}（{f['reason']}）" for f in fails) + "。")
-    add("- 召回门禁数据来源：" + "；".join(f"{g} 组取自 `{ret['sources'][g]}`" for g in sorted(ret["sources"]))
-        + "（修复后的批次没有重跑召回门禁）。")
+    add("- 数据来源（三处不同，不可混用）：")
+    add(f"  - 提取/裁决门禁：`{quality['source']}`（最终值）")
+    add("  - 召回门禁：" + "；".join(f"{g} 组取自 `{ret['sources'][g]}`" for g in sorted(ret["sources"]))
+        + "（fix 批次未跑召回，按规则回退到上一批次）")
     prev = quality["previous_run"]
     if prev:
         add(f"- 对比（不作最终值）：修复前批次 `{prev['source']}` 的机器判定为提取 {_frac(prev['extraction'])}、"
