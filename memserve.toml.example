@@ -20,7 +20,9 @@ provider = "external"           # external | local（local 为可选 provider，
 base_url = "https://api.siliconflow.cn/v1"  # 示例：OpenAI 兼容 embedding 端点
 api_key = ""                    # 建议环境变量覆盖 MEMSERVE_EMBEDDING_API_KEY
 model = "BAAI/bge-small-zh-v1.5"
-dim = 512                       # 必须与模型一致；切换 provider（任一方向）须离线全量重建向量（D4）
+dim = 512                       # 示例值（bge-small-zh-v1.5 = 512 维），须与所选模型实际维度一致；
+                                # 删除本行（默认 None）则首次向量化时按 provider 实际输出写入 schema_meta，之后启动以 meta 为准；
+                                # 显式填值与 meta 不一致会拒绝启动；切换 provider（任一方向）须离线全量重建向量（D4）
 
 [tokenizer]                     # REQ-011：与所选生成模型匹配，同一部署内一致
 provider = "tiktoken"           # tiktoken（OpenAI 系）| transformers（其余，AutoTokenizer）

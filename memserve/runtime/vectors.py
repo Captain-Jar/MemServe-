@@ -4,7 +4,9 @@
 - memory_vectors.embedding 为 BLOB，float32 小端（'<f4'）；写前 tobytes()，
   读后 numpy.frombuffer(dtype='<f4')，往返逐位一致。
 - 维度不写死在表字段：加载/写入逐条校验 字节数 ÷ 4 == expected_dim（来自配置 /
-  schema_meta.embedding_dim，启动比对归 bootstrap T1.7），不匹配立即报错并指出 memory_id。
+  schema_meta.embedding_dim），不匹配立即报错并指出 memory_id。
+  配置 dim 与 meta 的启动比对原语 = resolve_embedding_dim（bootstrap T1.7 调用，
+  不一致抛 ConfigError 拒绝启动；03 §4.1/§4.2 步 3）。
 
 索引口径：
 - 启动时从 memory_vectors 全量加载为 float32 矩阵（rebuild，唯一全量入口），
@@ -29,6 +31,7 @@ import threading
 
 import numpy as np
 
+from memserve.runtime.config import ConfigError
 from memserve.runtime.repositories import _require_scope
 from memserve.runtime.store import Store
 
@@ -46,6 +49,28 @@ def load_vector(store: Store, memory_id: str) -> np.ndarray | None:
     if row is None:
         return None
     return np.frombuffer(row["embedding"], dtype="<f4").copy()
+
+
+def resolve_embedding_dim(store: Store, configured_dim: int | None) -> int | None:
+    """启动维度比对原语（03 §4.1/§4.2 步 3；bootstrap T1.7 调用）。
+
+    - meta 已有 embedding_dim：configured_dim=None → 以 meta 为准（不参与校验）；
+      显式填值 → 作为期望值校验，不一致抛 ConfigError 拒绝启动；
+    - meta 尚无 embedding_dim（从未向量化）：返回 configured_dim（可能为 None，
+      表示维度待首次向量化时按 provider 实际输出写入 meta——写入归 M05/T2.1，不在本原语）。
+    """
+    row = store.connection().execute(
+        "SELECT meta_value FROM schema_meta WHERE meta_key = 'embedding_dim'"
+    ).fetchone()
+    if row is None:
+        return configured_dim
+    meta_dim = int(row["meta_value"])
+    if configured_dim is not None and configured_dim != meta_dim:
+        raise ConfigError(
+            f"配置 dim={configured_dim} 与 meta 维度 {meta_dim} 不一致；"
+            "若确认更换模型，请执行全量重建"
+        )
+    return meta_dim
 
 
 class VectorIndex:

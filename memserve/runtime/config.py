@@ -63,7 +63,11 @@ class EmbeddingSection(_Section):
     base_url: str = ""
     api_key: str = ""  # 敏感项：MEMSERVE_EMBEDDING_API_KEY 覆盖
     model: str = ""
-    dim: int = Field(default=512, ge=1)  # 设计值（bge-small-zh-v1.5 = 512 维，D4）；切换 provider 须全量重建向量
+    # 维度以 schema_meta.embedding_dim 为准，不硬编码 512（03 §4.1）：
+    # - None（默认）：首次向量化时按 provider 实际输出写入 meta，之后每次启动与 meta 比对；
+    # - 显式填值：作为期望值参与启动校验，与 meta 不一致拒绝启动（比对原语见 vectors.resolve_embedding_dim）；
+    # 切换 provider（任一方向）须离线全量重建向量（D4）。
+    dim: int | None = Field(default=None, ge=1)
 
 
 class TokenizerSection(_Section):
