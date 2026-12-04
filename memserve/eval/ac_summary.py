@@ -43,9 +43,17 @@ MS5_STATIC = {
                  "召回 C 19/20 = 0.95 ≥ 0.60 达标"),
 }
 
-BENCH_NOTE = ("压测发生器在宿主机经映射端口发起（结果文件 env.in_container=false 如实记录）；"
-              "P95 ≤ 500ms 仅为参考值不判定，失败条件只有「10 分钟内跑不完」与"
-              "「崩溃 / 5xx > 1%」（需求文档:304）。")
+def _bench_note() -> str:
+    """AC-016-3 注记：首句按结果文件 env.in_container 实际值生成（数据库同源口径）。"""
+    in_container = False
+    if BENCH_JSON.exists():
+        in_container = bool(json.loads(BENCH_JSON.read_text(encoding="utf-8"))
+                            .get("env", {}).get("in_container"))
+    where = ("压测发生器与被测服务同容器运行，注入与压测读写同一容器 DB（数据库同源）"
+             if in_container else
+             "压测发生器在宿主机经映射端口发起（结果文件 env.in_container=false 如实记录）")
+    return (f"{where}；P95 ≤ 500ms 仅为参考值不判定，失败条件只有「10 分钟内跑不完」与"
+            "「崩溃 / 5xx > 1%」（需求文档:304）。")
 
 
 def _gates_rows() -> dict[str, tuple[bool, str]]:
@@ -112,7 +120,7 @@ def main() -> int:
     for ac in sorted(ac_map.MS5_EXCLUDED):
         if ac == "AC-016-3":
             rows_ms5.append((ac, bench_method, bench_verdict, bench_evidence,
-                             BENCH_NOTE if "需说明" in bench_verdict else ""))
+                             _bench_note() if "需说明" in bench_verdict else ""))
         elif ac in gates:
             passed, evidence = gates[ac]
             rows_ms5.append((ac, "评测", "通过" if passed else "未通过", evidence, ""))
