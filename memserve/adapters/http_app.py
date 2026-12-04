@@ -50,14 +50,17 @@ def _envelope(request: Request, status_code: int, code: str, message: str,
 
 
 def create_app(state: StartupState, store: Store, cfg: Config, clock,
-               intake: Intake, queue: TaskQueue, pool=None, scheduler=None) -> FastAPI:
-    """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler 构造）。"""
+               intake: Intake, queue: TaskQueue, pool=None, scheduler=None,
+               cleanup=None) -> FastAPI:
+    """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler/cleanup 构造）。"""
 
     @asynccontextmanager
     async def lifespan(app):
         state.ready = True
         _info("启动序列完成，readyz=200", step="6", anchor="开始接受外部请求")
         yield
+        if cleanup is not None:
+            cleanup.stop()  # T3.5：清理循环先停（T1.7 既有顺序不变，新增线程置前）
         if scheduler is not None:
             scheduler.stop()
         if pool is not None:

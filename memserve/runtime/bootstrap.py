@@ -286,10 +286,10 @@ class StartupState:
 
 
 def build_app(state: StartupState, store: Store, cfg: Config, clock,
-              intake, queue, pool=None, scheduler=None):
+              intake, queue, pool=None, scheduler=None, cleanup=None):
     """应用装配委托 adapters/http_app.create_app（T2.8；保留入口名兼容）。"""
     from memserve.adapters.http_app import create_app
-    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler)
+    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup)
 
 
 # ---------- 启动编排 ----------
@@ -339,12 +339,13 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         recovered = hook(store, cfg, clock)
         _info("步4 完成：启动回收", step="4", recovered=recovered)
 
-        # 步 5：后台线程装配（T2.8：M04 调度 + M06 worker × N + Router 注入；清理循环归 T3.5）
+        # 步 5：后台线程装配（T2.8：M04 调度 + M06 worker × N + Router 注入；T3.5：M14 清理循环）
         from memserve.ingest.intake import Intake
         from memserve.ingest.queue import TaskQueue
         from memserve.ingest.scheduler import SCHEDULER_INTERVAL_SECONDS, Scheduler
         from memserve.ingest.worker import WorkerPool
         from memserve.llm.gateway import build_gateway
+        from memserve.memory.cleanup import CleanupLoop, CleanupService
         from memserve.memory.router import Router
 
         gateway = build_gateway(cfg, clock, store)
@@ -353,15 +354,18 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         queue = TaskQueue(store, cfg)
         pool = WorkerPool(store, cfg, clock, gateway, router)
         scheduler = Scheduler(store, cfg, clock)
+        cleanup = CleanupLoop(CleanupService(store, cfg, clock, index), cfg)
         pool.start()
         scheduler.start()
+        cleanup.start()
         _info("步5 完成：后台线程启动", step="5", workers=pool.size,
               scheduler_interval_seconds=SCHEDULER_INTERVAL_SECONDS,
+              cleanup_interval_hours=cfg.cleanup.interval_hours,
               router="wired", mock=cfg.internal.mock)
 
         # 步 6：开始监听
         state = StartupState()
-        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler)
+        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup)
         listen_host = host or cfg.server.host
         listen_port = port or cfg.server.port
         _info("步6 开始监听", step="6", host=listen_host, port=listen_port,
