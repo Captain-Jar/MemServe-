@@ -24,3 +24,13 @@
   prompt 全文同步（rubric §4）。
 - **重判**：3 格以 v3 重判（prev_verdict_v2 审计字段）；结果见 results.jsonl。
 - **一致率**：待人工抽查 6 格（spotcheck.md）后 --calibrate 计算。
+
+## 人工抽查与一致率（2026-12-05，T5.3 收口）
+
+- 抽查 6 格（RC-06 A、RC-08 A 优先格 + XR-03 C、CU-01 B、XR-07 A、FG-04 C，覆盖 5 场景）；
+  用户消息判定 6/6 全「对」（确认 judge 判定），AI 转录落档 spotcheck.md。
+- **一致率 = 6/6 = 100% ≥ 80%**，calibration_required=False，未触发校准 3。
+- 优先格验证：RC-06 A（v1 曾误判 correct）v2/v3 判 incorrect 获人工确认——规则适用性修正生效。
+- 工具修正记录：compute_agreement 首版把人工「对」误映射为回答 correct 再与 verdict 比对
+  （恰踩任务 §3.2 警示的混淆点），已修正为「人工确认 judge 判定=一致」语义（有测试固化）。
+- OBS-1 经抽查证据升级（A 组 3 格「没有你们…的信息」风格），T5.5 归因必须引用。

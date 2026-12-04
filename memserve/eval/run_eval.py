@@ -439,7 +439,12 @@ def make_spotcheck(results_path: Path, cases_path: Path, out_md: Path, ratio: fl
 
 
 def compute_agreement(spotcheck_md: Path, results_path: Path) -> dict:
-    """一致率 = 人工与 judge 相同条数 / 已填抽查条数；<80% → 须校准后才可出报告。"""
+    """一致率 = 人工确认 judge 判定的条数 / 已填抽查条数；<80% → 须校准后才可出报告。
+
+    语义（任务 §3.2 警示的易混点）：人工「对」= **judge 判得对**（确认该格判定，
+    无论 verdict 是 correct 还是 incorrect）；「错」= judge 判错（否决）。
+    不是把人工标记映射成回答的 correct/incorrect 再与 verdict 比对。
+    """
     text = Path(spotcheck_md).read_text(encoding="utf-8")
     done = load_results(results_path)
     blocks = re.split(r"^## ", text, flags=re.M)[1:]
@@ -454,12 +459,11 @@ def compute_agreement(spotcheck_md: Path, results_path: Path) -> dict:
         rec = done.get((grp.group(1), cid.group(1)))
         if rec is None:
             continue
-        human = "correct" if mark_ok else "incorrect"
-        agree = human == rec["verdict"]
+        agree = bool(mark_ok)  # 人工确认 judge 判定 = 一致
         pairs.append(agree)
         if not agree:
             disagreements.append({"case_id": cid.group(1), "group": grp.group(1),
-                                  "judge": rec["verdict"], "human": human})
+                                  "judge_verdict": rec["verdict"], "human": "judge 判错（否决）"})
     rate = sum(pairs) / len(pairs) if pairs else None
     return {"checked": len(pairs), "agreements": sum(pairs), "agreement_rate": rate,
             "calibration_required": rate is not None and rate < 0.80,

@@ -185,23 +185,26 @@ def test_spotcheck_sampling_and_format(tmp_path):
 
 
 def test_agreement_and_calibration_flag(tmp_path):
+    """语义：人工「对」= 确认 judge 判定（无论 verdict 值）；「错」= 否决 judge。"""
     md = tmp_path / "spotcheck.md"
     results = tmp_path / "results.jsonl"
     re_.append_result(results, _rec("C", "RC-01", "correct"))
     re_.append_result(results, _rec("C", "RC-02", "incorrect"))
+    # 两格都确认 judge（含 incorrect 判定被确认）→ 一致率 100%
     md.write_text(
         "## [1/2] case_id: RC-01    group: C\n- 人工    : [x] 对  [ ] 错\n"
         "## [2/2] case_id: RC-02    group: C\n- 人工    : [x] 对  [ ] 错\n",
         encoding="utf-8")
     r = re_.compute_agreement(md, results)
-    assert r["checked"] == 2 and r["agreements"] == 1
-    assert r["agreement_rate"] == 0.5 and r["calibration_required"] is True
-    assert r["disagreements"][0]["case_id"] == "RC-02"
+    assert r["checked"] == 2 and r["agreements"] == 2
+    assert r["agreement_rate"] == 1.0 and r["calibration_required"] is False
+    # 一格否决 judge → 50% → 须校准
     md.write_text("## [1/2] case_id: RC-01    group: C\n- 人工    : [x] 对  [ ] 错\n"
                   "## [2/2] case_id: RC-02    group: C\n- 人工    : [ ] 对  [x] 错\n",
                   encoding="utf-8")
     r2 = re_.compute_agreement(md, results)
-    assert r2["agreement_rate"] == 1.0 and r2["calibration_required"] is False
+    assert r2["agreement_rate"] == 0.5 and r2["calibration_required"] is True
+    assert r2["disagreements"][0]["case_id"] == "RC-02"
 
 
 # ---------- 端到端离线链路（mock 服务 + 假 LLM） ----------
