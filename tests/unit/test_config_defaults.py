@@ -197,6 +197,102 @@ def test_item_33_time_injection(cfg):
     assert cfg.test.time_injection is False
 
 
+def test_ac016_2_all_33_items_configurable_override(tmp_path):
+    """AC-016-2（00-需求文档.md:303，T4.2 补缺口）：33 项逐项经 TOML 覆盖并验证生效，
+    可配置覆盖率 = 100%（每项断言加载值 == 覆盖值，非默认值）。"""
+    toml_file = tmp_path / "override.toml"
+    toml_file.write_text("""
+[ingest]
+accept_timeout_ms = 600            # #1
+searchable_timeout_seconds = 40    # #2
+messages_max = 50                  # #3
+content_hash_window_hours = 12     # #27
+idempotency_retention_days = 3     # #30
+[extract]
+importance_threshold = 0.5         # #4
+auto_tags_max = 3                  # #21
+[queue]
+retry_base_seconds = 3             # #6
+retry_multiplier = 3               # #6
+retry_max = 4                      # #7
+failed_retention_days = 5          # #8
+extracted_retention_days = 60      # #28
+lease_seconds = 200                # #29
+[router]
+merge_threshold = 0.9              # #5
+candidate_top_n = 10               # #31
+conflict_threshold = 0.5           # #32
+[scoring]
+project_half_life_days = 60        # #9
+conclusion_half_life_days = 7      # #10
+w1 = 0.6                           # #11（权重和仍 = 1）
+w2 = 0.2
+w3 = 0.2
+[cleanup]
+archive_threshold = 0.2            # #12
+archived_retention_days = 20       # #13
+deleted_retention_days = 5         # #14
+interval_hours = 12                # #15
+capacity_max = 5000                # #16
+[search]
+top_k_default = 5                  # #17（区间自洽 2 <= 5 <= 40）
+top_k_min = 2
+top_k_max = 40
+core_token_budget = 1500           # #18
+core_importance_threshold = 0.6    # #19
+[console]
+page_size = 10                     # #20
+[auth]
+user_id_max_length = 64            # #22
+[eval]
+scale_active = 5000                # #23
+scale_qps = 3
+search_p95_reference_ms = 400
+cases_min = 60                     # #24
+cases_per_scenario_min = 12
+manual_check_ratio_min = 0.2       # #25
+judge_agreement_min = 0.9
+forget_accuracy_min = 0.95         # #26
+[test]
+time_injection = true              # #33
+""", encoding="utf-8")
+    c = load_config(toml_file)
+    d = Config()  # 默认值对照：每项覆盖值必须 != 默认值（证明覆盖确实生效）
+    assert c.ingest.accept_timeout_ms == 600 != d.ingest.accept_timeout_ms          # #1
+    assert c.ingest.searchable_timeout_seconds == 40 != d.ingest.searchable_timeout_seconds  # #2
+    assert c.ingest.messages_max == 50 != d.ingest.messages_max                     # #3
+    assert c.extract.importance_threshold == 0.5 != d.extract.importance_threshold  # #4
+    assert c.router.merge_threshold == 0.9 != d.router.merge_threshold              # #5
+    assert (c.queue.retry_base_seconds, c.queue.retry_multiplier) == (3, 3)         # #6
+    assert c.queue.retry_max == 4 != d.queue.retry_max                              # #7
+    assert c.queue.failed_retention_days == 5 != d.queue.failed_retention_days      # #8
+    assert c.scoring.project_half_life_days == 60 != d.scoring.project_half_life_days  # #9
+    assert c.scoring.conclusion_half_life_days == 7 != d.scoring.conclusion_half_life_days  # #10
+    assert (c.scoring.w1, c.scoring.w2, c.scoring.w3) == (0.6, 0.2, 0.2)            # #11
+    assert c.cleanup.archive_threshold == 0.2 != d.cleanup.archive_threshold        # #12
+    assert c.cleanup.archived_retention_days == 20 != d.cleanup.archived_retention_days  # #13
+    assert c.cleanup.deleted_retention_days == 5 != d.cleanup.deleted_retention_days  # #14
+    assert c.cleanup.interval_hours == 12 != d.cleanup.interval_hours               # #15
+    assert c.cleanup.capacity_max == 5000 != d.cleanup.capacity_max                 # #16
+    assert (c.search.top_k_default, c.search.top_k_min, c.search.top_k_max) == (5, 2, 40)  # #17
+    assert c.search.core_token_budget == 1500 != d.search.core_token_budget         # #18
+    assert c.search.core_importance_threshold == 0.6 != d.search.core_importance_threshold  # #19
+    assert c.console.page_size == 10 != d.console.page_size                         # #20
+    assert c.extract.auto_tags_max == 3 != d.extract.auto_tags_max                  # #21
+    assert c.auth.user_id_max_length == 64 != d.auth.user_id_max_length             # #22
+    assert (c.eval.scale_active, c.eval.scale_qps, c.eval.search_p95_reference_ms) == (5000, 3, 400)  # #23
+    assert (c.eval.cases_min, c.eval.cases_per_scenario_min) == (60, 12)            # #24
+    assert (c.eval.manual_check_ratio_min, c.eval.judge_agreement_min) == (0.2, 0.9)  # #25
+    assert c.eval.forget_accuracy_min == 0.95 != d.eval.forget_accuracy_min         # #26
+    assert c.ingest.content_hash_window_hours == 12 != d.ingest.content_hash_window_hours  # #27
+    assert c.queue.extracted_retention_days == 60 != d.queue.extracted_retention_days  # #28
+    assert c.queue.lease_seconds == 200 != d.queue.lease_seconds                    # #29
+    assert c.ingest.idempotency_retention_days == 3 != d.ingest.idempotency_retention_days  # #30
+    assert c.router.candidate_top_n == 10 != d.router.candidate_top_n               # #31
+    assert c.router.conflict_threshold == 0.5 != d.router.conflict_threshold        # #32
+    assert c.test.time_injection is True                                            # #33
+
+
 # ---------- 模板一致性与校验行为 ----------
 
 

@@ -352,3 +352,17 @@ def test_error_envelope_request_id_consistent(env):
     resp = env.client.get("/v1/search", params={"query": "q", "user_id": "u", "agent_id": "a"})
     body = resp.json()
     assert body["request_id"] and body["error"]["retryable"] is False  # 401 不可重试
+
+
+def test_ac015_2_tag_edit_hit_within_one_request(env, seed):
+    """AC-015-2（00-需求文档.md:294，T4.2 补缺口）：人工改标签后 ≤1 个请求内
+    按新标签筛选可命中、按旧标签筛选不再命中。"""
+    mid, _ = seed("标签即时生效", tags=["旧标签"])
+    r = env.client.patch(f"/admin/memories/{mid}", json={"tags": ["新标签"]}, headers=ADMIN)
+    assert r.status_code == 200
+    # 修改后的第 1 个筛选请求即命中新标签
+    hit = _ok(env.client.get("/admin/memories", params={"tag": "新标签"}, headers=ADMIN))
+    assert mid in {i["memory_id"] for i in hit["items"]}
+    # 旧标签不再命中
+    miss = _ok(env.client.get("/admin/memories", params={"tag": "旧标签"}, headers=ADMIN))
+    assert mid not in {i["memory_id"] for i in miss["items"]}

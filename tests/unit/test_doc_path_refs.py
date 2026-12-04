@@ -81,8 +81,24 @@ def test_doc_path_refs_exist():
 
 
 def test_planned_paths_not_yet_exist():
-    """反向断言：白名单中的路径若已存在，说明实施已落地，必须从 PLANNED_PATHS 移除。"""
+    """反向断言：白名单中的路径若已存在，说明实施已落地，必须从 PLANNED_PATHS 白名单移除。"""
     already = sorted(p for p in PLANNED_PATHS if (REPO_ROOT / p).exists())
     assert not already, (
         "以下计划中路径已存在，请从 PLANNED_PATHS 白名单移除:\n" + "\n".join(already)
     )
+
+
+def test_ac019_3_security_model_declarations():
+    """AC-019-3（00-需求文档.md:390，T4.2 文档审查类）：安全模型章节两条声明缺失数 = 0。
+
+    断言文本出处：00-需求文档.md §4.1 信任边界声明（:359 / :361）。
+    设计文档同步声明：01-功能模块梳理.md（M02 信任边界）与 04-API接口设计.md 均含
+    「不校验」声明（T4.2 核对，代码地图 §2 记录）。防文档改稿时丢声明。
+    """
+    req = (REPO_ROOT / "docs" / "02-design" / "00-需求文档.md").read_text(encoding="utf-8")
+    assert "安全模型" in req  # 独立章节存在
+    assert "不校验 user_id 真实性" in req                      # 声明①（:359）
+    assert "Key 泄露 = 该接入方全部终端用户记忆泄露" in req      # 声明②（:361）
+    for design in ("01-功能模块梳理.md", "04-API接口设计.md"):
+        text = (REPO_ROOT / "docs" / "02-design" / design).read_text(encoding="utf-8")
+        assert "不校验" in text, f"{design} 缺信任边界声明"
