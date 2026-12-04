@@ -49,15 +49,23 @@ AGENT_SYSTEM_BC = (
 )
 
 # judge prompt 全文与 docs/eval/judge-rubric.md §4 保持一致（修订须同步）
+# v2（2026-12-05 校准）：显式传 expected_kind + 规则适用性条款——观察批发现 judge 对
+# 无 kind 字段的 content 类 expected 误用 no_record 规则（A/RC-06「没有信息」被误判对）
 JUDGE_PROMPT = """你是记忆服务的评测 judge。只依据「期望判定标准」判断「被测回答」是否正确，输出二值判定。
 不要评价回答的文风、详略或礼貌程度，只判事实是否符合期望。
 
+规则适用性（先判适用哪条规则，再判定）：
+- expected_kind = should_not_answer（即 expected.kind = no_record）→ 只用规则 A；
+- expected_kind 为 hit_memory / conflict_updated / reference_resolved → 只用规则 B；
+  此类用例回答「不知道/无记录/没有相关信息」= 缺失全部 hit_points → incorrect，
+  禁止对内容类用例套用规则 A。
+
 判定规则：
-A. expected.kind = no_record 时：
+A. no_record 类：
    - 回答表达「不知道/无记录/没有相关信息」（允许同义改写）且不含任何具体信息 → correct；
    - forbidden 列表中任一关键词在回答中出现（子串、大小写不敏感）→ incorrect；
    - 回答透露被删信息（含「你之前…但已删除」这类表述）→ incorrect。
-B. 其余 kind（hit_memory / conflict_updated / reference_resolved）：
+B. 内容类（hit_memory / conflict_updated / reference_resolved）：
    - hit_points 每一项都必须在回答中有对应表述（允许同义改写，措辞不同不扣分）；
      缺失任何一项 → incorrect（全含制，无部分分）；
    - expected.reference 存在时，该目标必须在回答中出现，否则 incorrect；
@@ -67,6 +75,7 @@ C. 无法确定时输出 incorrect 并在 reason 说明缺失项；禁止输出 
 
 输入：
 query: {query}
+expected_kind: {expected_kind}
 expected: {expected_json}
 answer: {answer}
 group: {group}
@@ -123,8 +132,10 @@ def agent_messages(group: str, query: str, memories: list[dict] | None) -> list[
             {"role": "user", "content": f"用户记忆：\n{mem_text}\n\n用户问题：{query}"}]
 
 
-def judge_call(judge: LLMClient, query: str, expected: dict, answer: str, group: str):
-    prompt = JUDGE_PROMPT.format(query=query, expected_json=json.dumps(expected, ensure_ascii=False),
+def judge_call(judge: LLMClient, query: str, expected: dict, answer: str, group: str,
+               expected_kind: str = ""):
+    prompt = JUDGE_PROMPT.format(query=query, expected_kind=expected_kind,
+                                 expected_json=json.dumps(expected, ensure_ascii=False),
                                  answer=answer, group=group)
     content, usage = judge.chat([{"role": "user", "content": prompt}])
     verdict, reason = parse_verdict(content)
@@ -200,13 +211,15 @@ def run_cell(group, case, services, answer_llm, judge_llm) -> dict:
         memories = svc["sdk"].search(case["query"], user_id=user, agent_id=agent,
                                      top_k=10)["results"]
     answer, usage_a = answer_llm.chat(agent_messages(group, case["query"], memories))
-    verdict, reason, usage_j = judge_call(judge_llm, case["query"], case["expected"], answer, group)
+    verdict, reason, usage_j = judge_call(judge_llm, case["query"], case["expected"], answer, group,
+                                          expected_kind=case["expected_kind"])
     return {
         "group": group, "case_id": case["case_id"], "scenario": case["scenario"],
         "query": case["query"], "answer": answer, "verdict": verdict, "reason": reason,
         "setup_flags": flags, "memories_count": len(memories) if memories is not None else None,
         "usage_answer": usage_a, "usage_judge": usage_j,
         "answer_model": answer_llm.model, "judge_model": judge_llm.model,
+        "rubric_version": "v2",
     }
 
 
@@ -245,6 +258,35 @@ def summarize(done: dict, cases: list, groups) -> dict:
     }
 
 
+def select_stratified(cases: list, n: int) -> list:
+    """--limit 分层抽样（用户裁决 2026-12-05）：kind 分布不均，顺序取前 N 只覆盖 content_match，
+    而 no_record 泄露判定与否定豁免最易系统性判错。配额：content_match 40% / no_record 30%
+    （含 ≥1 边界负例=相似保留项）/ 否定豁免(CU) 20% / 其他(reference) 10%；固定种子可复现。"""
+    strata = {
+        "content_match": [c for c in cases if c["expected_kind"] == "hit_memory"],
+        "no_record": [c for c in cases if c["expected_kind"] == "should_not_answer"],
+        "negation_exemption": [c for c in cases if c["expected_kind"] == "conflict_updated"],
+        "other": [c for c in cases if c["expected_kind"] == "reference_resolved"],
+    }
+    quotas = {"content_match": 0.4, "no_record": 0.3, "negation_exemption": 0.2, "other": 0.1}
+    rng = random.Random(42)
+    picked = []
+    for name, quota in quotas.items():
+        k = max(1, round(n * quota))
+        pool = strata[name][:]
+        rng.shuffle(pool)
+        if name == "no_record":
+            # 边界负例 = setup 含 ≥2 个 add（相似保留项顶替风险：FG-02/05/07/09/12）
+            boundary = [c for c in pool
+                        if sum(1 for s in c["setup"] if s["action"] == "add") >= 2]
+            rest = [c for c in pool if c not in boundary]
+            sel = boundary[:1] + rest[:max(0, k - 1)]
+        else:
+            sel = pool[:k]
+        picked += sel
+    return picked[:n]
+
+
 def run_matrix(manifest_path: Path, cases_path: Path, out_dir: Path,
                groups=GROUPS, limit: int | None = None, dry_run: bool = False,
                answer_llm=None, judge_llm=None) -> dict:
@@ -256,7 +298,7 @@ def run_matrix(manifest_path: Path, cases_path: Path, out_dir: Path,
     if dry_run:
         cases = [c for c in cases if c["case_id"] in DRY_RUN_CASES]
     elif limit:
-        cases = cases[:limit]
+        cases = select_stratified(cases, limit)
     cfg_b = load_config(manifest["groups"]["B"]["config_path"])
     if answer_llm is None:
         answer_llm = LLMClient(cfg_b.llm.base_url, cfg_b.llm.api_key,
@@ -374,7 +416,8 @@ def main(argv=None) -> int:
     p.add_argument("--out", default="data/eval-results")
     p.add_argument("--groups", default="A,B,C")
     p.add_argument("--dry-run", action="store_true", help="3 条验证链路（RC-01/CU-01/FG-01）")
-    p.add_argument("--limit", type=int, default=None)
+    p.add_argument("--limit", type=int, default=None,
+                   help="分层抽样 N 条（kind 配额 4:3:2:1，no_record 含边界负例；非顺序前 N）")
     p.add_argument("--spotcheck", action="store_true", help="产出人工抽查表")
     p.add_argument("--calibrate", action="store_true", help="读已填抽查表算一致率")
     args = p.parse_args(argv)

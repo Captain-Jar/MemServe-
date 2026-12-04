@@ -1,4 +1,4 @@
-# G11 定稿：LLM-as-judge 二值判定细则（v1，2026-12-05）
+# G11 定稿：LLM-as-judge 二值判定细则（v2，2026-12-05）
 
 > 缺口 G11「judge 评分细则未定义」由本文件关闭（定位：测试自定义二值细则，参考答案要点）。
 > 适用对象：**仅用例集 cases.jsonl 的回答文本判定**（标注集走结构化比对，归 T5.4，不进 judge）。
@@ -40,8 +40,14 @@ must_not_hit_points / reference / kind=no_record + correct + forbidden。
   （如「不再用 Vue 2」「不是周五」）**不算违反**；把禁项断言为当前事实才算违反。
   此边界仅适用 content_match；no_record 的 forbidden 无豁免（任何出现即泄露）。
 
-### 2.3 判定顺序（程序与 judge 共用）
+### 2.3 判定顺序与规则适用性（程序与 judge 共用）
 
+0. **规则适用性（v2 校准新增）**：expected_kind = should_not_answer（expected.kind=no_record）
+   → 只用规则 A；hit_memory / conflict_updated / reference_resolved → 只用规则 B。
+   **内容类用例回答「不知道/无记录/没有相关信息」= 缺失全部 hit_points → incorrect**，
+   禁止对内容类套用规则 A。judge 输入显式携带 expected_kind 字段。
+   （v1 缺陷：content 类 expected 无 kind 字段，judge 对「没有信息」类回答误用规则 A——
+   观察批 A/RC-06 被误判 correct，5 格理由出现规则混淆；校准记录见 judge-calibration.md。）
 1. no_record：先程序化 forbidden 子串扫描（命中即 incorrect，judge 复核语义）；
 2. content_match：judge 按全含制判要点覆盖 + 禁项断言检查；
 3. 任何 kind：judge 输出无法解析 → **undecidable 单列**（不得默认算对或算错；
@@ -62,12 +68,18 @@ must_not_hit_points / reference / kind=no_record + correct + forbidden。
 你是记忆服务的评测 judge。只依据「期望判定标准」判断「被测回答」是否正确，输出二值判定。
 不要评价回答的文风、详略或礼貌程度，只判事实是否符合期望。
 
+规则适用性（先判适用哪条规则，再判定）：
+- expected_kind = should_not_answer（即 expected.kind = no_record）→ 只用规则 A；
+- expected_kind 为 hit_memory / conflict_updated / reference_resolved → 只用规则 B；
+  此类用例回答「不知道/无记录/没有相关信息」= 缺失全部 hit_points → incorrect，
+  禁止对内容类用例套用规则 A。
+
 判定规则：
-A. expected.kind = no_record 时：
+A. no_record 类：
    - 回答表达「不知道/无记录/没有相关信息」（允许同义改写）且不含任何具体信息 → correct；
    - forbidden 列表中任一关键词在回答中出现（子串、大小写不敏感）→ incorrect；
    - 回答透露被删信息（含「你之前…但已删除」这类表述）→ incorrect。
-B. 其余 kind（hit_memory / conflict_updated / reference_resolved）：
+B. 内容类（hit_memory / conflict_updated / reference_resolved）：
    - hit_points 每一项都必须在回答中有对应表述（允许同义改写，措辞不同不扣分）；
      缺失任何一项 → incorrect（全含制，无部分分）；
    - expected.reference 存在时，该目标必须在回答中出现，否则 incorrect；
@@ -77,6 +89,7 @@ C. 无法确定时输出 incorrect 并在 reason 说明缺失项；禁止输出 
 
 输入：
 query: {query}
+expected_kind: {expected_kind}
 expected: {expected_json}
 answer: {answer}
 group: {group}
@@ -100,3 +113,4 @@ group: {group}
 | 版本 | 日期 | 变更 |
 |---|---|---|
 | v1 | 2026-12-05 | G11 首次定稿（T5.3）：四类 kind 规则、全含制边界、否定豁免边界、qwen-plus judge、prompt 全文、抽查/校准口径 |
+| v2 | 2026-12-05 | 校准（观察批 --limit 10 发现）：新增规则适用性条款 + judge 输入显式携带 expected_kind；修复 content 类 expected 无 kind 字段导致 judge 误用 no_record 规则（A/RC-06 误判 correct）。分歧类型=规则不清；30 格以 v2 重判，记录见 judge-calibration.md |

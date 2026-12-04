@@ -92,6 +92,21 @@ def test_case_scope_derivation():
     assert re_.case_scope("XR-15") == ("u_xr_15", "a_eval")
 
 
+def test_limit_stratified_sampling():
+    """--limit 分层（用户裁决）：4 content_match / 3 no_record（含边界负例）/ 2 CU / 1 reference。"""
+    cases = [json.loads(ln) for ln in
+             (REPO_ROOT / "docs/eval/cases.jsonl").read_text(encoding="utf-8").splitlines()]
+    sel = re_.select_stratified(cases, 10)
+    assert len(sel) == 10
+    from collections import Counter
+    kinds = Counter(c["expected_kind"] for c in sel)
+    assert kinds["hit_memory"] == 4 and kinds["should_not_answer"] == 3
+    assert kinds["conflict_updated"] == 2 and kinds["reference_resolved"] == 1
+    fg = [c for c in sel if c["expected_kind"] == "should_not_answer"]
+    assert any(sum(1 for s in c["setup"] if s["action"] == "add") >= 2 for c in fg)  # ≥1 边界负例（相似保留项）
+    assert [c["case_id"] for c in re_.select_stratified(cases, 10)] == [c["case_id"] for c in sel]  # 可复现
+
+
 # ---------- 矩阵汇总 / 续跑 ----------
 
 
@@ -207,8 +222,9 @@ def test_e2e_offline_dry_chain(tmp_path):
     done = re_.load_results(out / "results.jsonl")
     assert {k[0] for k in done} == {"A", "B", "C"}
     assert all(r["verdict"] == "correct" for r in done.values())
-    assert done[("B", "RC-01")]["memories_count"] >= 1  # mock 提取入库 → 检索到记忆
-    assert done[("A", "RC-01")]["memories_count"] is None  # A 组无记忆
+    cid = next(iter(done))[1]  # 分层抽样的实际选中用例
+    assert done[("B", cid)]["memories_count"] >= 1  # mock 提取入库 → 检索到记忆
+    assert done[("A", cid)]["memories_count"] is None  # A 组无记忆
     # 续跑：再跑一次不产生新调用
     calls_before = answer.calls
     re_.run_matrix(manifest_path, REPO_ROOT / "docs/eval/cases.jsonl", out,
