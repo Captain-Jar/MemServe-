@@ -1,0 +1,193 @@
+{
+  "verify": "V4",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "params": {
+    "rows": 10000,
+    "repeat": 10,
+    "phrases": 20,
+    "short_phrases": [
+      "缓存",
+      "卷"
+    ]
+  },
+  "hard_assert": {
+    "sqlite_version": "3.46.1",
+    "trigram_probe": "ok",
+    "memories_fts_external_content": true
+  },
+  "inject_seconds": 2.3,
+  "phrase_results": [
+    {
+      "phrase": "向量数据库",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "知识图谱",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "检索增强生成",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "命名卷",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "半衰期",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "幂等键",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "冲突链",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "降级路径",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "流式传输",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "薄代理",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "时钟注入",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "全量重建",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "外部内容表",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "分词器",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "余弦相似度",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "任务队列",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "保留期",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "作用域",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "SQLite WAL",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "mcp 双传输",
+      "expected": 500,
+      "found": 500,
+      "missing": 0,
+      "false_positive": 0
+    }
+  ],
+  "short_results": [
+    {
+      "phrase": "缓存",
+      "expected": 100,
+      "found": 100,
+      "missing": 0,
+      "false_positive": 0
+    },
+    {
+      "phrase": "卷",
+      "expected": 600,
+      "found": 600,
+      "missing": 0,
+      "false_positive": 0
+    }
+  ],
+  "match_latency_ms": {
+    "p50": 4.202,
+    "p95": 4.543,
+    "max": 6.288
+  },
+  "instr_fallback_latency_ms": {
+    "p50": 4.593,
+    "p95": 6.707,
+    "max": 6.78
+  },
+  "pass": true
+}

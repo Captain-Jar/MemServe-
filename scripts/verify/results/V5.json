@@ -1,0 +1,42 @@
+{
+  "verify": "V5",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "mcp_sdk_version": "2.3.0",
+  "http": {
+    "url": "http://127.0.0.1:8000/mcp",
+    "tools": [
+      "add",
+      "search",
+      "get_core",
+      "forget",
+      "task_status"
+    ],
+    "call_text": "stub:task_status"
+  },
+  "stdio": {
+    "command": "/usr/local/bin/python v5_stdio_server.py",
+    "tools": [
+      "add",
+      "search",
+      "get_core",
+      "forget",
+      "task_status"
+    ],
+    "call_text": "stub:task_status"
+  },
+  "expected_tools": [
+    "add",
+    "search",
+    "get_core",
+    "forget",
+    "task_status"
+  ],
+  "same_process_http": true,
+  "stdio_subprocess": "客户端拉起的薄代理（D3），非独立部署服务",
+  "pass": true
+}

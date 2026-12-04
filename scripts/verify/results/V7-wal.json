@@ -1,0 +1,29 @@
+{
+  "verify": "V7-wal",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "db": "/app/data/v7_wal.db",
+  "journal_mode": "wal",
+  "synchronous": 1,
+  "wal_autocheckpoint_pages": 1000,
+  "writers": 2,
+  "rows_per_writer": 750,
+  "readers": 2,
+  "concurrent_seconds": 0.58,
+  "rows_final": 1500,
+  "errors": [],
+  "error_count": 0,
+  "wal_max_bytes_observed": 64148432,
+  "checkpoint_TRUNCATE": {
+    "busy": 0,
+    "log": 0,
+    "checkpointed": 0
+  },
+  "wal_bytes_after_checkpoint": 0,
+  "integrity_check": "ok",
+  "pass": true
+}

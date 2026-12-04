@@ -19,3 +19,6 @@ htmlcov/
 *.log
 
 # 注意：uv.lock 必须入库（裸机与容器同一套依赖的锁定真相源，D9 纪律）
+# V7 小 IO 对照的 bind mount 挂载点（目录保留，验证产物不入库）
+scripts/verify/tmp_bind/*
+!scripts/verify/tmp_bind/.gitkeep

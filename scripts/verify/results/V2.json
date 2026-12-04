@@ -1,0 +1,44 @@
+{
+  "verify": "V2",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "params": {
+    "rows": 10000,
+    "dim": 512,
+    "top_n": 20,
+    "qps": 5,
+    "duration_s": 600,
+    "single_samples": 200,
+    "seed": 20261204
+  },
+  "inject_seconds": 3.1,
+  "single": {
+    "n": 200,
+    "p50_ms": 9.324,
+    "p95_ms": 10.267,
+    "max_ms": 18.863
+  },
+  "sustained": {
+    "n": 3000,
+    "errors": 0,
+    "error_samples": [],
+    "duration_s": 599.8,
+    "target_qps": 5,
+    "achieved_qps": 5.0,
+    "p50_ms": 16.157,
+    "p95_ms": 21.564,
+    "max_ms": 38.682
+  },
+  "index_stats": {
+    "rebuild_count": 1,
+    "incremental_update_count": 10000,
+    "rows": 10000,
+    "dim": 512
+  },
+  "threshold_p95_ms": 50,
+  "pass": true
+}

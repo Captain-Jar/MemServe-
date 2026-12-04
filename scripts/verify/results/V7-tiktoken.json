@@ -1,0 +1,22 @@
+{
+  "verify": "V7-tiktoken",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "cache_dir": "/app/data/tiktoken_cache_v7",
+  "encoding": "cl100k_base",
+  "first_call_seconds": 2.97,
+  "cached_call_seconds": 0.0,
+  "sample_tokens": 21,
+  "cache_files": [
+    {
+      "name": "9b5ad71b2ce5302211f9c61530b329a4922fc6a4",
+      "bytes": 1681126
+    }
+  ],
+  "threshold_seconds": 30,
+  "pass": true
+}

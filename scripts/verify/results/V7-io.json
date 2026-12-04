@@ -1,0 +1,28 @@
+{
+  "verify": "V7-io",
+  "env": {
+    "python": "3.13.18",
+    "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "sqlite": "3.46.1",
+    "in_container": true
+  },
+  "dirs": [
+    {
+      "dir": "/app/data",
+      "ops": 500,
+      "write_ms_per_op": 0.127,
+      "write_p95_ms": 0.052,
+      "read_ms_per_op": 0.009,
+      "read_p95_ms": 0.012
+    },
+    {
+      "dir": "/app/bindprobe",
+      "ops": 500,
+      "write_ms_per_op": 4.451,
+      "write_p95_ms": 5.735,
+      "read_ms_per_op": 0.155,
+      "read_p95_ms": 0.169
+    }
+  ],
+  "note": "D9 决策依据记录项，非门禁"
+}
