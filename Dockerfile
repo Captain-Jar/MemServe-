@@ -19,7 +19,7 @@ COPY console ./console
 # 非 root 运行（T1.7）：建普通用户并持有 /app（含 data 目录——named volume 首次挂载
 # 会复制镜像内目录属主；已存在的旧卷需一次性 chown，见 docs/06-verify/T1.7-bootstrap启动验收.md）
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /app/data \
+    && mkdir -p /app/data /app/verify-data \
     && chown -R appuser:appuser /app
 USER appuser
 

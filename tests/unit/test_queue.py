@@ -305,6 +305,36 @@ def test_claim_fifo_order(queue, store, clock):
     assert queue.claim_due(clock.now_ms()) is None
 
 
+def test_claim_guard_rejects_stale_candidate_in_backoff(store, clock, monkeypatch):
+    """T2.9 集成暴露竞态的确定性回归：B 持陈旧候选（SELECT 时到期），A 已完成
+    「失败→退避」提交，B 的守卫 UPDATE 迟到执行——必须拒绝，不得跳过退避。"""
+    q = TaskQueue(store, Config())
+    tid = seed_task(store, clock, "竞态退避")
+    now = clock.now_ms()
+    q.claim_due(now)
+    q.report_failure(tid, ErrorType.SERVER_ERROR, now)  # pending k=1 next=now+2000
+    real_conn = store.connection()
+    calls = {"n": 0}
+
+    class StaleConn:
+        @property
+        def in_transaction(self):
+            return real_conn.in_transaction
+
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT task_id FROM tasks WHERE status = 'pending'"):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    return real_conn.execute("SELECT ? AS task_id", (tid,))  # 陈旧候选
+                return real_conn.execute(sql, params)  # 重选走真实查询
+            return real_conn.execute(sql, params)
+
+    monkeypatch.setattr(store, "connection", lambda: StaleConn())
+    assert q.claim_due(now) is None  # 守卫复查到期谓词 → 拒绝提前领取
+    f = q.status_fields(tid)
+    assert f["status"] == "pending" and f["next_retry_at"] == now + 2000  # 退避保留
+
+
 def test_concurrent_claim_exactly_one(queue, store, clock):
     seed_task(store, clock, "并发领取")
     now = clock.now_ms()

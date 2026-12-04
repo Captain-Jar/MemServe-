@@ -13,7 +13,7 @@
 ## 运行方式
 
 - 裸机（日常开发档）：`uv run pytest tests/unit -q`
-- 容器（技术验证档，性能/兼容性数字以此为准，D9）：镜像只含运行时（tests/docs/scripts 等被 .dockerignore 排除），仓库级一致性测试需补挂载；pytest 不在 server extras 内，运行时临时安装（`--rm` 容器即弃）。Git Bash 下必须加 `MSYS_NO_PATHCONV=1`，否则 `-v` 的容器侧路径会被 MSYS 改写成 Windows 路径导致挂载失效（2026-12-04 实测踩坑）：
+- 容器（技术验证档，性能/兼容性数字以此为准，D9）：镜像只含运行时（tests/docs/scripts 等被 .dockerignore 排除），仓库级一致性测试需补挂载；pytest 不在 server extras 内，运行时临时安装（`--rm` 容器即弃）。**镜像非 root（T1.7），`uv pip install --system` 无权限——用 `--target /tmp/pydeps` + PYTHONPATH**（T2.9 实测修正）。Git Bash 下必须加 `MSYS_NO_PATHCONV=1`，否则 `-v` 的容器侧路径会被 MSYS 改写成 Windows 路径导致挂载失效（2026-12-04 实测踩坑）：
 
   ```bash
   MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps \
@@ -21,7 +21,13 @@
     -v ./memserve.toml.example:/app/memserve.toml.example:ro \
     -v ./CLAUDE.md:/app/CLAUDE.md:ro -v ./Dockerfile:/app/Dockerfile:ro \
     -v ./docker-compose.yml:/app/docker-compose.yml:ro -v ./.dockerignore:/app/.dockerignore:ro \
-    memserve bash -c "uv pip install --system --no-cache-dir pytest pytest-asyncio pytest-cov >/dev/null 2>&1 && python -m pytest tests/unit -q"
+    memserve bash -c "uv pip install --target /tmp/pydeps --no-cache-dir pytest pytest-asyncio pytest-cov >/dev/null 2>&1 && PYTHONPATH=/tmp/pydeps python -m pytest tests/unit -q"
   ```
+
+- 集成测试（tests/integration，T2.9）：完整装配（真实存储/向量/线程 + mock 模型，禁外部网络）；
+  容器内 DB 落验收命名卷 /app/verify-data（与生产同存储形态，exercise WAL + named volume），
+  裸机落 pytest tmp_path。运行：`uv run pytest tests/integration -q`（裸机）或上述容器命令
+  改 `tests/integration`。验收卷属主：镜像已建 /app/verify-data（新卷首挂复制属主）；
+  既有旧卷需一次性 `docker compose run --rm --no-deps --user root memserve chown appuser:appuser /app/verify-data`。
 
   基准与压测脚本归 memserve/eval/（T1.6 起）。

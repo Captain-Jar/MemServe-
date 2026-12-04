@@ -88,10 +88,14 @@ class TaskQueue:
                 return None
             task_id = row["task_id"]
             with self._store.transaction() as conn:
+                # 守卫必须复查到期谓词（T2.9 集成暴露的竞态修复，2026-12-04 授权）：
+                # SELECT 与 UPDATE 之间他 worker 可能完成「失败→退避」提交，任务回到
+                # pending 但 next_retry_at 未到期——只查 status 会提前领取跳过退避。
                 cur = conn.execute(
                     "UPDATE tasks SET status = 'running', lease_expires_at = ?, next_retry_at = NULL "
-                    "WHERE task_id = ? AND status = 'pending'",
-                    (now + lease_ms, task_id),
+                    "WHERE task_id = ? AND status = 'pending' "
+                    "AND (next_retry_at IS NULL OR next_retry_at <= ?)",
+                    (now + lease_ms, task_id, now),
                 )
             if cur.rowcount == 1:
                 return self._claimed_task(task_id)
