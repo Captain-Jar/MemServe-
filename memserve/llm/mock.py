@@ -221,8 +221,11 @@ class MockProvider:
 
     @staticmethod
     def _fallback_extract(messages: list[dict]) -> list[dict]:
-        """缺省兜底（契约 Q2 裁决形态）：单条 project_context，确定性、无语义质量承诺。"""
-        last = str(messages[-1].get("content", "")) if messages else ""
+        """缺省兜底（契约 Q2 裁决形态）：单条 project_context，确定性、无语义质量承诺。
+
+        消息正文字段 = text（openapi.yaml Message schema 真相源，required [role, text]）。
+        """
+        last = str(messages[-1].get("text", "")) if messages else ""
         snippet = last[:200]
         return [{
             "type": "project_context",

@@ -19,7 +19,7 @@ from memserve.llm.mock import Fault, MockProvider
 from memserve.runtime.vectors import VectorIndex
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MSGS = [{"role": "user", "content": "样本"}]
+MSGS = [{"role": "user", "text": "样本"}]  # Message schema 真相源：role/text（openapi.yaml:929）
 
 
 # ---------- FIFO 脚本与谓词规则（契约 Q3 双轨） ----------
@@ -41,8 +41,8 @@ def test_fifo_order_then_fallback(gateway, mock):
 
 def test_rule_priority_over_fifo(gateway, mock):
     mock.script_extract([{"content": "fifo"}])
-    mock.rule_extract(lambda msgs: "标记" in msgs[-1]["content"], [{"content": "rule"}])
-    assert gateway.extract([{"role": "user", "content": "含标记"}])[0]["content"] == "rule"
+    mock.rule_extract(lambda msgs: "标记" in msgs[-1]["text"], [{"content": "rule"}])
+    assert gateway.extract([{"role": "user", "text": "含标记"}])[0]["content"] == "rule"
     assert gateway.extract(MSGS)[0]["content"] == "fifo"  # 未命中谓词才消费 FIFO
 
 

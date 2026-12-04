@@ -20,7 +20,7 @@ from memserve.llm.mock import Fault, MockProvider
 from memserve.llm.providers import parse_candidates, parse_contradiction
 from memserve.runtime.config import Config, ConfigError
 
-MSGS = [{"role": "user", "content": "样本消息"}]
+MSGS = [{"role": "user", "text": "样本消息"}]  # Message schema 真相源：role/text（openapi.yaml:929）
 
 
 # ---------- 项 1：错误分类逐类（需求五类，经 mock → 真实分类路径） ----------
@@ -143,8 +143,8 @@ def test_concurrent_recording_thread_safe(gateway, mock):
 
 def test_extract_passthrough_no_validation_no_normalization(gateway, mock):
     messages = [
-        {"role": "user", "content": "原始问句"},
-        {"role": "assistant", "content": "原始答复"},
+        {"role": "user", "text": "原始问句"},
+        {"role": "assistant", "text": "原始答复"},
     ]
     # 缺字段 + 原始 importance=39：M05 不校验不归一（属 M06），原样透传
     raw = [{"type": "project_context", "content": "c", "importance": 39}]
