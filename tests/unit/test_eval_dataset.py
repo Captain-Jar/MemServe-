@@ -1,0 +1,116 @@
+"""评测数据集规格校验（T5.1，CI 可跑，不依赖 LLM）。
+
+规格出处（回原文核对，规则 (6).4）：
+- AC-020-1（00-需求文档.md:421）：总量 >=50，4 类场景（三类记忆召回/冲突更新/遗忘后不应答出/
+  跨会话指代）每类 >=10；
+- REQ-020（:408）：自建中文跨会话问答用例集；
+- 任务 T5.1 §四：字段齐全 / case_id 唯一 / expected 非空可判定 / JSONL UTF-8 无 BOM。
+scenario 英文键 → REQ 中文类映射见 docs/eval/README.md（用户裁决 2026-12-05 拆分附加类）。
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CASES = REPO_ROOT / "docs" / "eval" / "cases.jsonl"
+
+# REQ-020 四类（冻结需求封闭列举）→ scenario 键；附加类 attribute_attribution 无冻结下限
+REQ_CATEGORIES = {
+    "memory_recall": "三类记忆召回",
+    "conflict_update": "冲突更新",
+    "no_answer_after_forget": "遗忘后不应答出",
+    "cross_session_reference": "跨会话指代",
+}
+REQUIRED_FIELDS = {"case_id", "scenario", "setup", "query", "expected_kind", "expected", "notes"}
+VALID_KINDS = {"hit_memory", "conflict_updated", "should_not_answer", "reference_resolved"}
+
+
+def _load():
+    raw = CASES.read_bytes()
+    assert not raw.startswith(b"\xef\xbb\xbf"), "cases.jsonl 含 BOM（要求 UTF-8 无 BOM）"
+    lines = raw.decode("utf-8").splitlines()
+    assert lines and all(ln.strip() for ln in lines), "存在空行（JSONL 一行一条）"
+    return [json.loads(ln) for ln in lines]
+
+
+@pytest.fixture(scope="module")
+def cases():
+    return _load()
+
+
+def test_total_at_least_50(cases):
+    assert len(cases) >= 50  # AC-020-1 总量下限
+
+
+def test_each_req_category_at_least_10(cases):
+    from collections import Counter
+    counts = Counter(c["scenario"] for c in cases)
+    for key, zh in REQ_CATEGORIES.items():
+        assert counts.get(key, 0) >= 10, f"REQ-020 类别「{zh}」({key}) 不足 10 条：{counts.get(key, 0)}"
+
+
+def test_case_id_unique(cases):
+    ids = [c["case_id"] for c in cases]
+    assert len(ids) == len(set(ids))
+
+
+def test_required_fields_present(cases):
+    for c in cases:
+        missing = REQUIRED_FIELDS - set(c)
+        assert not missing, f"{c.get('case_id')} 缺字段：{sorted(missing)}"
+
+
+def test_expected_non_empty_and_decidable(cases):
+    """expected 必须是可判定的最小信息（非空、含判定键），不接受模糊描述。"""
+    decidable = {"hit_points", "must_not", "reference", "should_be_empty",
+                 "kind", "no_record_is_correct", "correct", "forbidden", "must_not_hit_points"}
+    for c in cases:
+        exp = c["expected"]
+        assert isinstance(exp, dict) and exp, f"{c['case_id']} expected 为空"
+        assert set(exp) & decidable, f"{c['case_id']} expected 无判定键：{exp}"
+        if c["expected_kind"] == "should_not_answer":
+            assert exp.get("kind") == "no_record" and exp.get("no_record_is_correct") is True
+            assert exp.get("correct") and exp.get("forbidden"), c["case_id"]
+
+
+def test_expected_kind_valid(cases):
+    for c in cases:
+        assert c["expected_kind"] in VALID_KINDS, c["case_id"]
+
+
+def test_setup_replayable(cases):
+    """setup 动作序列可重放：add 带合法 messages；forget 带非空 fragment。"""
+    for c in cases:
+        assert isinstance(c["setup"], list) and c["setup"], c["case_id"]
+        for step in c["setup"]:
+            act = step.get("action")
+            assert act in ("add", "forget"), f"{c['case_id']} 未知动作 {act}"
+            if act == "add":
+                msgs = step.get("messages")
+                assert msgs and all(m.get("role") in ("user", "assistant") and m.get("text")
+                                    for m in msgs), c["case_id"]
+            else:
+                assert step.get("fragment"), c["case_id"]
+
+
+def test_query_non_empty_chinese(cases):
+    for c in cases:
+        assert isinstance(c["query"], str) and c["query"].strip(), c["case_id"]
+
+
+def test_difficulty_distribution_not_mostly_simple(cases):
+    """任务 §2.2：避免简单题占多数（干扰项/跨会话合计 > 50%）。"""
+    from collections import Counter
+    d = Counter(c.get("difficulty") for c in cases)
+    assert d.get("simple", 0) < len(cases) / 2
+
+
+def test_readme_version_and_changelog_exist():
+    readme = (REPO_ROOT / "docs" / "eval" / "README.md").read_text(encoding="utf-8")
+    assert "v1" in readme
+    assert (REPO_ROOT / "docs" / "eval" / "cases.CHANGELOG.md").is_file()
+    assert (REPO_ROOT / "docs" / "eval" / "review-log.md").is_file()

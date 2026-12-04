@@ -38,9 +38,9 @@ _ROOT_FILE_RE = re.compile(
 # 计划中路径：设计文档定义的目标结构，尚未实施（2026-12-04 经确认采用白名单豁免）。
 # 实施落地后必须移除对应条目，否则 test_planned_paths_not_yet_exist 失败。
 PLANNED_PATHS = {
-    "docs/eval",          # REQ-027 标注集与用例集，实施阶段产出（MS5 T5.1）
     # 2026-12-04 T1.1/T1.2 落地移除：memserve 六包骨架、Dockerfile / docker-compose.yml / .dockerignore
     # 2026-12-04 T2.1 落地移除：docs/07-code-map（首个代码地图已入库）
+    # 2026-12-05 T5.1 落地移除：docs/eval（用例集 v1 已冻结；标注集复核中）
 }
 
 
