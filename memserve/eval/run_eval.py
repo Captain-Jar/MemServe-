@@ -382,24 +382,40 @@ def run_matrix(manifest_path: Path, cases_path: Path, out_dir: Path,
     return summary
 
 
+# 抽查优先格（用户裁决 2026-12-05）：覆盖 ≥2 条 judge 曾误判/规则混淆的类型
+# （校准 1：内容类答「无信息」被误用 no_record 规则——RC-06 判定翻转、RC-08 理由混淆）
+SPOTCHECK_PRIORITY = [("RC-06", "A"), ("RC-08", "A")]
+
+
 def make_spotcheck(results_path: Path, cases_path: Path, out_md: Path, ratio: float = 0.10):
-    """抽查表（AC-021-2）：≥10% 用例，分层覆盖场景，固定种子可复现；人工判 judge 对错。"""
+    """抽查表（AC-021-2）：≥10% 用例；优先纳入曾误判类型格，其余分层覆盖场景，种子 42 可复现。"""
     cases = [json.loads(ln) for ln in Path(cases_path).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    by_id = {c["case_id"]: c for c in cases}
     done = load_results(results_path)
     n = max(1, math.ceil(len(cases) * ratio))
     rng = random.Random(42)
+    picked: list[tuple[dict, str | None]] = []
+    for cid, g in SPOTCHECK_PRIORITY:           # 优先格（指定组）
+        if cid in by_id and (g, cid) in done:
+            picked.append((by_id[cid], g))
+    priority_ids = {c["case_id"] for c, _ in picked}
+    covered = {c["scenario"] for c, _ in picked}
     by_scenario = {}
     for c in cases:
-        by_scenario.setdefault(c["scenario"], []).append(c)
-    picked = []
-    for scenario in sorted(by_scenario):          # 每场景至少 1 条
-        picked.append(rng.choice(by_scenario[scenario]))
-    pool = [c for c in cases if c not in picked]
+        if c["case_id"] not in priority_ids:
+            by_scenario.setdefault(c["scenario"], []).append(c)
+    for scenario in sorted(by_scenario):        # 未被优先格覆盖的场景各至少 1 条
+        if len(picked) >= n or scenario in covered:
+            continue
+        picked.append((rng.choice(by_scenario[scenario]), None))
+        covered.add(scenario)
+    chosen = {c["case_id"] for c, _ in picked}
+    pool = [c for c in cases if c["case_id"] not in chosen]
     rng.shuffle(pool)
-    picked += pool[:max(0, n - len(picked))]
+    picked += [(c, None) for c in pool[:max(0, n - len(picked))]]
     blocks = []
-    for i, c in enumerate(picked, 1):
-        group = ("C", "B", "A")[i % 3]
+    for i, (c, forced_group) in enumerate(picked, 1):
+        group = forced_group or ("C", "B", "A")[i % 3]
         rec = done.get((group, c["case_id"])) or next(
             (done[(g, c["case_id"])] for g in GROUPS if (g, c["case_id"]) in done), None)
         if rec is None:
@@ -411,9 +427,10 @@ def make_spotcheck(results_path: Path, cases_path: Path, out_md: Path, ratio: fl
                        f"- judge   : {rec['verdict']}（理由：{rec['reason']}）",
                        "- 人工    : [ ] 对  [ ] 错   备注：______", ""])
     lines = ["# judge 人工抽查表（AC-021-2）",
-             "", f"抽查 {len(blocks)} / {len(cases)} 用例（目标 ≥10%；抽样 {len(picked)} 条，"
-             "未跑到的用例待结果落盘后重新生成本表）。**人工判定的是 judge 判得对不对**，",
-             "不是系统答得好不好。在 [ ] 内填 x，备注可选。填完运行 --calibrate 计算一致率。", ""]
+             "", f"抽查 {len(blocks)} / {len(cases)} 用例（目标 ≥10%；含优先格 "
+             f"{[cid for cid, _ in SPOTCHECK_PRIORITY]}——judge 曾误判类型，验证 rubric v2 修正）。",
+             "**人工判定的是 judge 判得对不对**，不是系统答得好不好。",
+             "在 [ ] 内填 x，备注可选。填完运行 --calibrate 计算一致率。", ""]
     for b in blocks:
         lines += b
     out_md.write_text("\n".join(lines), encoding="utf-8")
