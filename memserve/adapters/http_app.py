@@ -29,6 +29,8 @@ from memserve.adapters.http_routes import register_business_routes
 from memserve.ingest.intake import Intake, IntakeError
 from memserve.ingest.queue import QueueError, TaskQueue
 from memserve.memory.lifecycle import LifecycleError
+from memserve.retrieval.governance import GovernanceError
+from memserve.retrieval.search import SearchError
 from memserve.runtime.bootstrap import SERVICE, VERSION, StartupState, _info
 from memserve.runtime.config import Config
 from memserve.runtime.migrations import SCHEMA_VERSION
@@ -37,7 +39,9 @@ from memserve.runtime.store import Store
 log = logging.getLogger("memserve.http")
 
 # 业务错误类型统一映射（均携带 status_code/code/message/retryable）
-_BUSINESS_ERRORS = (AuthError, IntakeError, QueueError, LifecycleError)
+# T3.7 增 SearchError / GovernanceError（读取侧）；GatewayError 不出现在读路径路由
+# （embed 失败在 M12 内部转降级，worker 侧错误经 M04 落库），无需映射。
+_BUSINESS_ERRORS = (AuthError, IntakeError, QueueError, LifecycleError, SearchError, GovernanceError)
 
 
 def _envelope(request: Request, status_code: int, code: str, message: str,
@@ -51,12 +55,14 @@ def _envelope(request: Request, status_code: int, code: str, message: str,
 
 def create_app(state: StartupState, store: Store, cfg: Config, clock,
                intake: Intake, queue: TaskQueue, pool=None, scheduler=None,
-               cleanup=None, mcp=None) -> FastAPI:
+               cleanup=None, mcp=None, gateway=None, index_getter=None) -> FastAPI:
     """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler/cleanup/mcp 构造）。
 
     mcp：MCPServer 实例（T3.6）→ streamable HTTP 同进程挂载 /mcp（D2 单进程，不另起服务）；
     **lifespan 传播**：挂载子应用的 lifespan 不会自动执行，须把 session_manager.run()
     带入父应用（V5 关键发现，docs/06-verify/V5-MCP双传输挂载.md:16-18）。
+    gateway + index_getter（T3.7）：search/get_core 端点的服务装配工厂；
+    未提供时检索端点报 503 明确错误（不静默）；治理端点恒可用（不依赖向量）。
     """
     mcp_app = mcp.streamable_http_app(streamable_http_path="/") if mcp is not None else None
 
@@ -136,7 +142,22 @@ def create_app(state: StartupState, store: Store, cfg: Config, clock,
             return JSONResponse({"status": "starting"}, status_code=503)
         return {"status": "ready", "version": VERSION, "schema_version": SCHEMA_VERSION}
 
-    register_business_routes(app, cfg, intake, queue)
+    # T3.7：读取侧服务装配（薄路由消费；工厂而非实例——索引懒解析，逐请求取当前索引）
+    from memserve.retrieval.governance import GovernanceService
+    from memserve.retrieval.search import SearchError, SearchService
+
+    def search_factory(require_index: bool = True):
+        if gateway is None or index_getter is None:
+            raise SearchError(503, "internal", "检索服务未装配（gateway/index 缺失）")
+        idx = index_getter()
+        if require_index and idx is None:
+            raise SearchError(503, "internal",
+                              "向量索引未就绪（尚无任何向量化记录且 embedding.dim 未配置）")
+        return SearchService(store, cfg, clock, gateway, idx)
+
+    governance = GovernanceService(store, cfg, clock, queue)
+    register_business_routes(app, cfg, intake, queue, store=store, clock=clock,
+                             search_factory=search_factory, governance=governance)
     if mcp_app is not None:
         app.mount("/mcp", mcp_app)  # T3.6：streamable HTTP 同进程挂载（AC-001-7）
     return app

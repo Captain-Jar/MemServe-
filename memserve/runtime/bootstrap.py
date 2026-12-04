@@ -286,10 +286,12 @@ class StartupState:
 
 
 def build_app(state: StartupState, store: Store, cfg: Config, clock,
-              intake, queue, pool=None, scheduler=None, cleanup=None, mcp=None):
+              intake, queue, pool=None, scheduler=None, cleanup=None, mcp=None,
+              gateway=None, index_getter=None):
     """应用装配委托 adapters/http_app.create_app（T2.8；保留入口名兼容）。"""
     from memserve.adapters.http_app import create_app
-    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup, mcp)
+    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup,
+                      mcp, gateway, index_getter)
 
 
 # ---------- 启动编排 ----------
@@ -379,7 +381,8 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
 
         # 步 6：开始监听
         state = StartupState()
-        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup, mcp)
+        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup,
+                        mcp, gateway, _current_index)
         listen_host = host or cfg.server.host
         listen_port = port or cfg.server.port
         _info("步6 开始监听", step="6", host=listen_host, port=listen_port,

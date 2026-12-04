@@ -232,13 +232,18 @@ def test_task_status_cross_namespace_404_admin_ok(client):
     assert r2.status_code == 200  # admin 不受 namespace 限制
 
 
-# ---------- 未注册端点（18 个 MS3 实现，自然 404） ----------
+# ---------- MS3 端点已注册（T3.7 补全 20/20；原 T2.8「未注册 404」断言随实现更新） ----------
 
 
-@pytest.mark.parametrize("path", ["/v1/search", "/v1/get_core", "/admin/whoami", "/admin/memories"])
-def test_unregistered_endpoints_404(client, path):
+@pytest.mark.parametrize("path,expected", [
+    ("/v1/search", 400),      # 已注册：缺必填 query 参数 → 400（不再是 404）
+    ("/v1/get_core", 400),    # 已注册：缺必填参数 → 400
+    ("/admin/whoami", 403),   # 已注册：caller 访问 admin 端点 → 403（M02 守门）
+    ("/admin/memories", 403),
+])
+def test_ms3_endpoints_registered(client, path, expected):
     r = client.get(path, headers=CALLER)
-    assert r.status_code == 404  # 不注册（非 501）；caller 访问 /admin/* 也是 404
+    assert r.status_code == expected  # 注册后的真实行为（T3.7；覆盖率见 test_http_endpoints）
 
 
 def test_readyz_ok(client):

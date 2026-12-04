@@ -264,6 +264,61 @@ class GovernanceService:
         self._queue.requeue(task_id)  # QueueError(404/409) 原样透传
         return {"task_id": task_id, "status": "pending"}
 
+    # ---------- 任务列表（04 §2.19；T3.7 经用户授权新增编排方法，既有方法零改动） ----------
+
+    # 任务状态枚举。出处：openapi.yaml TaskState（:908，需求 2.4）；schema 变更时同步排查
+    _TASK_STATES = ("pending", "running", "extracted", "failed")
+    # 任务列表项 10 字段（openapi.yaml TaskSummary required :1157-1158，不含 messages）
+    _TASK_SUMMARY_COLS = (
+        "task_id, namespace, user_id, agent_id, status, retry_count, "
+        "error_type, last_error_at, created_at, retain_until"
+    )
+
+    def list_tasks(self, ctx: AccessContext, *, status: str | None = None,
+                   namespace: str | None = None, user_id: str | None = None,
+                   agent_id: str | None = None, page: int = 1,
+                   page_size: int | None = None) -> dict:
+        """治理任务列表（仅 admin，04 §2.19）：四维过滤在 SQL 层 + 分页，created_at 降序。
+
+        namespace 省略 = 全部已声明（D-A11 同口径）；messages 原文不在列表返回
+        （溯源走 source 端点）；任务记录永久保留（REQ-024）。只编排不判定。
+        """
+        self._require_admin(ctx, "任务列表")
+        page, page_size = self._validate_pagination(page, page_size)
+        if status is not None and status not in self._TASK_STATES:
+            raise GovernanceError(400, "invalid_argument",
+                                  f"status 取值非法：期望 ∈ {self._TASK_STATES}，实际={status!r}")
+        where: list[str] = []
+        params: list = []
+        ns = namespace if namespace is not None else ctx.namespace
+        if ns is None:
+            declared = self._cfg.namespaces.declared
+            where.append(f"namespace IN ({','.join('?' for _ in declared)})")
+            params.extend(declared)
+        else:
+            where.append("namespace = ?")
+            params.append(ns)
+        if status is not None:
+            where.append("status = ?")
+            params.append(status)
+        if user_id is not None:
+            where.append("user_id = ?")
+            params.append(user_id)
+        if agent_id is not None:
+            where.append("agent_id = ?")
+            params.append(agent_id)
+        cond = " AND ".join(where)
+        total = self._store.connection().execute(
+            f"SELECT count(*) AS n FROM tasks WHERE {cond}", params
+        ).fetchone()["n"]
+        rows = self._store.connection().execute(
+            f"SELECT {self._TASK_SUMMARY_COLS} FROM tasks WHERE {cond} "
+            "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            [*params, page_size, (page - 1) * page_size],
+        ).fetchall()
+        items = [{k: r[k] for k in r.keys()} for r in rows]
+        return {"items": items, "pagination": {"page": page, "page_size": page_size, "total": total}}
+
     # ---------- 能力 7：用户维度编辑 / 删除（AC-014-1/2/3，转发不判定） ----------
 
     def edit_memory(self, ctx: AccessContext, memory_id: str, updates: dict, *,

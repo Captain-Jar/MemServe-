@@ -858,7 +858,7 @@ requires-dist = [
     { name = "tiktoken", marker = "extra == 'server'", specifier = ">=0.8" },
     { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.30" },
 ]
-provides-extras = ["server", "dev"]
+provides-extras = ["sdk", "server", "dev"]
 
 [[package]]
 name = "numpy"

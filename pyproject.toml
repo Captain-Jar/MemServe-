@@ -12,6 +12,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# SDK 轻量 extra（T3.7）：基座 dependencies 已含 httpx（SDK 唯一依赖），
+# `pip install memserve[sdk]` 即轻量基座，不装 fastapi/mcp/numpy（02 §4 两 extras 口径）
+sdk = []
 # server 全量（7 个必装包，均有 manylinux wheel；pydantic 为 config/参数校验直接依赖，显式声明）
 server = [
     "fastapi>=0.115",
