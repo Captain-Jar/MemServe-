@@ -1,0 +1,45 @@
+{
+  "task": "T5.6",
+  "ac": "AC-016-3",
+  "env": {
+    "in_container": false,
+    "base_url": "http://127.0.0.1:8000"
+  },
+  "params": {
+    "rows": 1000,
+    "qps": 5,
+    "duration_s": 10,
+    "batch_size": 20,
+    "seed": 20261205
+  },
+  "inject": {
+    "target_rows": 1000,
+    "existing": 0,
+    "inserted": 1000,
+    "embedding_batches": 50,
+    "inject_seconds": 33.1,
+    "fts_delta": 1000,
+    "vector_delta": 1000
+  },
+  "load": {
+    "requests": 50,
+    "success": 50,
+    "5xx": 0,
+    "5xx_ratio": 0.0,
+    "conn_errors": 0,
+    "other_errors": 0,
+    "duration_s": 10.0,
+    "target_qps": 5,
+    "achieved_qps": 5.01,
+    "p50_ms": 154.28,
+    "p95_ms": 270.98,
+    "p99_ms": 381.34,
+    "max_ms": 455.22,
+    "crashed": false,
+    "failure_samples": []
+  },
+  "p95_reference_ms": 500,
+  "p95_judged": false,
+  "failures": [],
+  "pass": true
+}
