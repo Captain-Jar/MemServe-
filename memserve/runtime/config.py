@@ -88,6 +88,9 @@ class KeyEntry(_Section):
     key: str = Field(min_length=1)
     role: Literal["admin", "caller"]
     namespace: str | None = None  # caller 必须绑定（REQ-018）；admin 不绑定
+    # G9 Key 停用（T2.2）：停用样本由部署配置提供，不做运行时管理界面；
+    # 停用 Key → 401（对外与不存在不可区分），日志 reason=disabled 可诊断（auth.py）
+    disabled: bool = False
 
     @model_validator(mode="after")
     def _caller_binding(self):

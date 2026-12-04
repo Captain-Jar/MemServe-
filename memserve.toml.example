@@ -41,6 +41,15 @@ key = ""
 role = "caller"
 namespace = "default"
 
+# G9 Key 停用样本（T2.2）：任意 [[keys]] 条目加 disabled = true 即停用。
+# 停用 Key 返回 401，对外与「Key 不存在」不可区分（不泄露存在性）；
+# 服务日志 reason=disabled 与 reason=unknown 区分，供内部诊断。
+# [[keys]]
+# key = "revoked-sample-key"
+# role = "caller"
+# namespace = "default"
+# disabled = true
+
 # ---------- 33 项业务配置（需求第 7 节） ----------
 
 [ingest]                        # M03 受理与幂等
