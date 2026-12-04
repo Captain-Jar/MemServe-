@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -51,30 +51,40 @@ def _envelope(request: Request, status_code: int, code: str, message: str,
 
 def create_app(state: StartupState, store: Store, cfg: Config, clock,
                intake: Intake, queue: TaskQueue, pool=None, scheduler=None,
-               cleanup=None) -> FastAPI:
-    """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler/cleanup 构造）。"""
+               cleanup=None, mcp=None) -> FastAPI:
+    """装配完整应用（bootstrap 步 6 调用；测试可无 pool/scheduler/cleanup/mcp 构造）。
+
+    mcp：MCPServer 实例（T3.6）→ streamable HTTP 同进程挂载 /mcp（D2 单进程，不另起服务）；
+    **lifespan 传播**：挂载子应用的 lifespan 不会自动执行，须把 session_manager.run()
+    带入父应用（V5 关键发现，docs/06-verify/V5-MCP双传输挂载.md:16-18）。
+    """
+    mcp_app = mcp.streamable_http_app(streamable_http_path="/") if mcp is not None else None
 
     @asynccontextmanager
     async def lifespan(app):
-        state.ready = True
-        _info("启动序列完成，readyz=200", step="6", anchor="开始接受外部请求")
-        yield
-        if cleanup is not None:
-            cleanup.stop()  # T3.5：清理循环先停（T1.7 既有顺序不变，新增线程置前）
-        if scheduler is not None:
-            scheduler.stop()
-        if pool is not None:
-            pool.stop(timeout=cfg.server.shutdown_timeout_seconds)
-        _info("优雅关闭：后台线程已停，执行 wal_checkpoint(TRUNCATE)", phase="shutdown")
-        try:
-            busy, log_pages, checkpointed = store.connection().execute(
-                "PRAGMA wal_checkpoint(TRUNCATE)"
-            ).fetchone()
-            _info("优雅关闭：checkpoint 成功", phase="shutdown",
-                  busy=busy, log=log_pages, checkpointed=checkpointed)
-        finally:
-            store.close()
-            _info("优雅关闭：连接已关闭，退出码 0", phase="shutdown", exit_code=0)
+        async with AsyncExitStack() as stack:
+            if mcp_app is not None:
+                # MCP session manager 先于 ready 锚点启动，随父 lifespan 关闭
+                await stack.enter_async_context(mcp_app.router.lifespan_context(mcp_app))
+            state.ready = True
+            _info("启动序列完成，readyz=200", step="6", anchor="开始接受外部请求")
+            yield
+            if cleanup is not None:
+                cleanup.stop()  # T3.5：清理循环先停（T1.7 既有顺序不变，新增线程置前）
+            if scheduler is not None:
+                scheduler.stop()
+            if pool is not None:
+                pool.stop(timeout=cfg.server.shutdown_timeout_seconds)
+            _info("优雅关闭：后台线程已停，执行 wal_checkpoint(TRUNCATE)", phase="shutdown")
+            try:
+                busy, log_pages, checkpointed = store.connection().execute(
+                    "PRAGMA wal_checkpoint(TRUNCATE)"
+                ).fetchone()
+                _info("优雅关闭：checkpoint 成功", phase="shutdown",
+                      busy=busy, log=log_pages, checkpointed=checkpointed)
+            finally:
+                store.close()
+                _info("优雅关闭：连接已关闭，退出码 0", phase="shutdown", exit_code=0)
 
     app = FastAPI(title="MemServe", version=VERSION, lifespan=lifespan)
 
@@ -127,4 +137,6 @@ def create_app(state: StartupState, store: Store, cfg: Config, clock,
         return {"status": "ready", "version": VERSION, "schema_version": SCHEMA_VERSION}
 
     register_business_routes(app, cfg, intake, queue)
+    if mcp_app is not None:
+        app.mount("/mcp", mcp_app)  # T3.6：streamable HTTP 同进程挂载（AC-001-7）
     return app

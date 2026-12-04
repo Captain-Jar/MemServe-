@@ -286,10 +286,10 @@ class StartupState:
 
 
 def build_app(state: StartupState, store: Store, cfg: Config, clock,
-              intake, queue, pool=None, scheduler=None, cleanup=None):
+              intake, queue, pool=None, scheduler=None, cleanup=None, mcp=None):
     """应用装配委托 adapters/http_app.create_app（T2.8；保留入口名兼容）。"""
     from memserve.adapters.http_app import create_app
-    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup)
+    return create_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup, mcp)
 
 
 # ---------- 启动编排 ----------
@@ -358,14 +358,28 @@ def run(config_path: str = "memserve.toml", host: str | None = None,
         pool.start()
         scheduler.start()
         cleanup.start()
+
+        # T3.6：MCP 五工具装配（读取侧服务在此接线；HTTP 业务端点扩展归后续任务）。
+        # 索引懒解析：启动时 dim 未定 → None；首次 embed 写 meta 后按 meta 建索引。
+        from memserve.adapters.mcp_server import build_mcp_server
+
+        def _current_index():
+            nonlocal index
+            if index is None:
+                dim = resolve_embedding_dim(store, cfg.embedding.dim)
+                if dim is not None:
+                    index = VectorIndex(store, expected_dim=dim)
+            return index
+
+        mcp = build_mcp_server(cfg, clock, store, intake, gateway, queue, _current_index)
         _info("步5 完成：后台线程启动", step="5", workers=pool.size,
               scheduler_interval_seconds=SCHEDULER_INTERVAL_SECONDS,
               cleanup_interval_hours=cfg.cleanup.interval_hours,
-              router="wired", mock=cfg.internal.mock)
+              router="wired", mock=cfg.internal.mock, mcp="wired")
 
         # 步 6：开始监听
         state = StartupState()
-        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup)
+        app = build_app(state, store, cfg, clock, intake, queue, pool, scheduler, cleanup, mcp)
         listen_host = host or cfg.server.host
         listen_port = port or cfg.server.port
         _info("步6 开始监听", step="6", host=listen_host, port=listen_port,

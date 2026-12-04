@@ -1,7 +1,7 @@
 """命令行入口：serve / mcp-stdio 两个子命令（02-整体架构设计.md §4）。
 
-骨架阶段（T1.2）：CLI 解析与依赖安装可验证；启动编排 bootstrap 在 T1.7 落地，
-mcp-stdio 薄代理在 T3.6 落地——未实现前给出明确报错退出，不静默失败（D3 守门口径）。
+serve：bootstrap 六步启动序列（T1.7）；mcp-stdio：D3 薄代理（T3.6），
+启动先探测主服务，不在运行则明确报错退出（禁静默失败 / 禁自行另起实例）。
 """
 
 import argparse
@@ -21,8 +21,10 @@ def _build_parser():
     p_serve.add_argument("--host", default=None, help="覆盖配置中的监听地址（容器内用 0.0.0.0）")
     p_serve.add_argument("--port", type=int, default=None, help="覆盖配置中的监听端口")
 
-    # mcp-stdio：薄代理，由 MCP 客户端拉起；要求主服务已在运行（D3）
-    sub.add_parser("mcp-stdio", help="MCP stdio 薄代理（由 MCP 客户端拉起，要求主服务已运行）")
+    # mcp-stdio：薄代理，由 MCP 客户端拉起；要求主服务已在运行（D3，T3.6 落地）
+    p_stdio = sub.add_parser("mcp-stdio", help="MCP stdio 薄代理（由 MCP 客户端拉起，要求主服务已运行）")
+    p_stdio.add_argument("--base-url", default=None, help="主服务地址（默认 MEMSERVE_BASE_URL 或 http://127.0.0.1:8000）")
+    p_stdio.add_argument("--key", default=None, help="调用方 Key（默认环境变量 MEMSERVE_CALLER_KEY）")
     return parser
 
 
@@ -36,8 +38,13 @@ def main(argv=None):
             return 2
         return bootstrap.run(config_path=args.config, host=args.host, port=args.port)
     if args.command == "mcp-stdio":
-        print("mcp-stdio 薄代理尚未实现（计划 T3.6）。", file=sys.stderr)
-        return 2
+        from memserve.adapters import mcp_stdio
+        forwarded = []
+        if args.base_url is not None:
+            forwarded += ["--base-url", args.base_url]
+        if args.key is not None:
+            forwarded += ["--key", args.key]
+        return mcp_stdio.main(forwarded)
     return 2
 
 
