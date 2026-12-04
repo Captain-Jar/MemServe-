@@ -41,10 +41,11 @@ class CandidateHandler(Protocol):
 
 
 class PassthroughHandler:
-    """**临时实现，T2.7 的 router（M07）将替换**——仅用于 T2.6 测试。
+    """**仅测试用**（T2.6 worker 单测夹具）——生产装配必须注入 memory/router.py 的 Router。
 
-    每条候选直接新建 active 记忆：不合并、不裁决、不向量化（向量写入属 M07 路径）。
-    生产装配不得使用本实现（bootstrap 接线归 T2.8，届时注入 router）。
+    每条候选直接新建 active 记忆：不合并、不裁决、不向量化。
+    T2.7 起真实候选处理器 = Router（CandidateHandler 协议实现），本类保留仅供
+    worker 协议边界测试，不得用于任何生产/集成路径。
     """
 
     def __init__(self, store: Store, clock: Clock):

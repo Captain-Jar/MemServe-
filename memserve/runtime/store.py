@@ -66,13 +66,42 @@ class Store:
 
     @contextmanager
     def transaction(self):
-        """单事务上下文：成功提交，任一步异常整体回滚（database_rules §6.7）。
+        """可重入事务上下文（T2.7 裁决 A，2026-12-04）：成功提交，任一步异常整体回滚。
 
-        不支持嵌套（sqlite3 隐式事务模型）；复合业务写入必须在同一层事务内完成。
+        嵌套经 SAVEPOINT 组合：内层 RELEASE 并入外层事务（不提前提交），
+        最外层 RELEASE + COMMIT 才真正提交；内层异常只回滚到该层保存点，外层异常整体回滚。
+        最外层 BEGIN IMMEDIATE 预取写锁（防 WAL 读快照升级冲突 SQLITE_BUSY_SNAPSHOT）。
+        用途：M07/M08/M09 在单事务内组合 M17/lifecycle 原语（database_rules §6.7：
+        状态流转+冲突链+向量+FTS 单事务）；原语各自的事务调用成为嵌套内层，逻辑零改动。
+        深度按线程局部计（每线程独立连接）；SAVEPOINT 本身开启事务，
+        sqlite3 隐式 BEGIN 见 autocommit=0 不再重复开（与 legacy 事务控制兼容）。
         """
         conn = self.connection()
-        with conn:
+        depth = getattr(self._local, "txn_depth", 0)
+        # 最外层且无环境事务时 BEGIN IMMEDIATE 预取写锁：WAL 下「事务内先读后写」
+        # 遇他连接并发提交会触发 SQLITE_BUSY_SNAPSHOT（busy_timeout 不适用），
+        # 预取写锁把冲突变为纯写-写等待（busy_timeout 生效）。锁序恒为
+        # 业务锁（如每记忆锁）→ DB 写锁，无反向获取，无死锁。
+        outermost = depth == 0 and not conn.in_transaction
+        if outermost:
+            conn.execute("BEGIN IMMEDIATE")
+        sp = f"memserve_sp{depth}"
+        conn.execute(f"SAVEPOINT {sp}")
+        self._local.txn_depth = depth + 1
+        try:
             yield conn
+        except BaseException:
+            conn.execute(f"ROLLBACK TO SAVEPOINT {sp}")
+            conn.execute(f"RELEASE SAVEPOINT {sp}")
+            if outermost:
+                conn.execute("ROLLBACK")
+            raise
+        else:
+            conn.execute(f"RELEASE SAVEPOINT {sp}")
+            if outermost:
+                conn.execute("COMMIT")
+        finally:
+            self._local.txn_depth = depth
 
     def readonly_connection(self) -> sqlite3.Connection:
         """存储直连面（G7/G12）：同一 DB 文件只读连接，测试判据字段直读。

@@ -291,10 +291,10 @@ def test_worker_depends_on_protocol_not_impl(store, wcfg, clock, gateway, mock):
     assert MemoryRepo(store).list_memories("ns", "u", "a") == []  # handler 替代了直通写库
 
 
-def test_passthrough_marked_temporary():
-    # 临时实现标注（T2.7 router 替换提醒，用户要求 docstring 明示）
-    assert "临时" in PassthroughHandler.__doc__
-    assert "T2.7" in PassthroughHandler.__doc__
+def test_passthrough_marked_test_only():
+    # T2.7 起标注仅测试用，生产装配必须注入 Router（docstring 明示）
+    assert "仅测试用" in PassthroughHandler.__doc__
+    assert "Router" in PassthroughHandler.__doc__
 
 
 # ---------- 并发：2 worker 不重复处理同一任务（README 约定 ≥2） ----------
