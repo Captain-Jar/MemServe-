@@ -43,6 +43,8 @@ embedding（V6 待验，预算 ≤300ms）成为最大段；总预算 ≤400ms �
 - 并发段 P50 高于单次（16ms vs 9ms）为线程池 + GIL 竞争的正常开销，已含在判定内；
 - 外部 provider 若实际维度为 1024/1536，矩阵 40~60MB 仍在可行域，**须按实际维度重跑本脚本**
   （`--dim` 参数；03 §10.2 口径）。
+- dim=512 对应当前 embedding 配置（百炼 qwen3.7-text-embedding，V6 实测 dimensions=512
+  生效，2026-12-04，见 docs/06-verify/V6-外部embedding API.md）；V2 不重跑。
 
 ## 不通过时的回退与影响面（本次未触发）
 

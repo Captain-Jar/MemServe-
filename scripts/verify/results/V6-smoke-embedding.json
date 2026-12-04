@@ -1,0 +1,19 @@
+{
+  "attempts": [
+    {
+      "model": "qwen3.7-text-embedding",
+      "ok": true,
+      "latency_ms": 557.2,
+      "embedding_len": 512,
+      "usage": {
+        "prompt_tokens": 30,
+        "total_tokens": 30
+      },
+      "data_count": 1
+    }
+  ],
+  "dimensions_param": 512,
+  "dimension_matches_512": true,
+  "pass": true,
+  "note": ""
+}

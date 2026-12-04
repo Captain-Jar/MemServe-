@@ -1,0 +1,46 @@
+{
+  "model": "qwen3.7-text-embedding",
+  "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+  "params": {
+    "repeat": 20,
+    "batch_size": 10,
+    "dimensions_param": 512,
+    "single_text_chars": 30
+  },
+  "single": {
+    "n": 20,
+    "p50_ms": 145.8,
+    "p95_ms": 212.0,
+    "max_ms": 437.9
+  },
+  "batch": {
+    "n": 20,
+    "p50_ms": 239.8,
+    "p95_ms": 359.9,
+    "max_ms": 362.8
+  },
+  "dims_observed": [
+    512
+  ],
+  "errors": [],
+  "usage_tokens": {
+    "single_prompt_tokens_samples": [
+      32,
+      32,
+      32,
+      32,
+      32
+    ],
+    "single_prompt_tokens_avg": 32.0,
+    "batch_prompt_tokens_samples": [
+      300,
+      300,
+      300,
+      300,
+      300
+    ],
+    "batch_prompt_tokens_avg": 300.0
+  },
+  "threshold_single_p95_ms": 300,
+  "pass": true
+}

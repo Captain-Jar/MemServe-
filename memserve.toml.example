@@ -17,10 +17,10 @@ timeout_seconds = 30            # 引擎层设计值（写入链预算 02 §2.5�
 
 [embedding]                     # M05 向量化：默认外部 API（D4，Q1 二次裁决选 B）
 provider = "external"           # external | local（local 为可选 provider，需 sentence-transformers + CPU torch）
-base_url = "https://api.siliconflow.cn/v1"  # 示例：OpenAI 兼容 embedding 端点
+base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"  # 示例：阿里云百炼 OpenAI 兼容端点（V6 实测通过）
 api_key = ""                    # 建议环境变量覆盖 MEMSERVE_EMBEDDING_API_KEY
-model = "BAAI/bge-small-zh-v1.5"
-dim = 512                       # 示例值（bge-small-zh-v1.5 = 512 维），须与所选模型实际维度一致；
+model = "qwen3.7-text-embedding"  # V6 实测：dimensions=512 参数生效，单次 P95 212ms
+dim = 512                       # 示例值（qwen3.7-text-embedding 支持 dimensions=512），须与所选模型实际维度一致；
                                 # 删除本行（默认 None）则首次向量化时按 provider 实际输出写入 schema_meta，之后启动以 meta 为准；
                                 # 显式填值与 meta 不一致会拒绝启动；切换 provider（任一方向）须离线全量重建向量（D4）
 
