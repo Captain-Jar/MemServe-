@@ -297,3 +297,27 @@ def test_real_data_matches_hand_calculation():
     assert (q["extraction"]["correct"], q["contradiction"]["correct"]) == (13, 8)
     assert (q["retrieval"]["groups"]["B"]["correct"], q["retrieval"]["groups"]["C"]["correct"]) == (20, 19)
     assert acc["incorrect_cells"]["B"] == ["XR-06/B", "XR-10/B"] and acc["incorrect_cells"]["C"] == ["XR-10/C"]
+
+
+def test_cli_attribution_file_satisfies_gate(env, capsys):
+    """T7.1：--attribution JSON 入口——C−B=0 时提供归因+对照测量 → 门禁通过。"""
+    tp, write, _, baseline = env
+    results = write(baseline | {("XR-1", "B"): True})  # B 追平 C → C−B = 0
+    attr = {"mechanism": "M08 相似合并", "analysis": "测试归因：合并吞事实致 C 失分",
+            "control_measurement": {"description": "关合并对照（测试数据）",
+                                    "c_minus_b_with_mechanism": 0.0,
+                                    "c_minus_b_without_mechanism": round(1 / 6, 4)}}
+    ap = tp / "attr.json"
+    ap.write_text(json.dumps(attr, ensure_ascii=False), encoding="utf-8")
+    out = tp / "report-out"
+    code = rpt.main(["--results", str(results), "--overlay", "", "--cost-results", "",
+                     "--cases", str(tp / "cases.jsonl"), "--gate", str(tp / "gate-fix.json"),
+                     "--gate-previous", str(tp / "gate-prev.json"), "--attribution", str(ap),
+                     "--out-dir", str(out)])
+    assert code == 0
+    report = json.loads((out / "report.json").read_text(encoding="utf-8"))
+    assert report["attribution"]["status"] == "provided"
+    assert report["gates"]["ac_022_1"]["attribution_satisfied"] is True
+    assert report["gates"]["ac_022_1"]["pass"] is True
+    md = (out / "report.md").read_text(encoding="utf-8")
+    assert "关合并对照（测试数据）" in md and "M08 相似合并" in md

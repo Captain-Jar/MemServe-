@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema_version": "g10/1",
-    "generated_at": "2026-12-05T09:23:20+08:00",
+    "generated_at": "2026-12-05T09:39:16+08:00",
     "generator": "memserve/eval/report.py",
     "groups": [
       "A",
@@ -19,7 +19,7 @@
       "rule": "同一 case_id × group 多次出现时，按结果文件 mtime 最新覆盖旧；mtime 相同且结果不同则报错",
       "files": [
         {
-          "path": "docs/eval/results/t53-final-results-v3.jsonl",
+          "path": "docs/eval/results/t53-final-results-v4.jsonl",
           "records": 165,
           "used_cells": 165
         }
@@ -28,9 +28,9 @@
     "data_sources": [
       {
         "role": "results",
-        "path": "docs/eval/results/t53-final-results-v3.jsonl",
-        "sha256": "6805c75e731a",
-        "modified_at": "2026-12-05T09:23:08+08:00"
+        "path": "docs/eval/results/t53-final-results-v4.jsonl",
+        "sha256": "0113d5624786",
+        "modified_at": "2026-12-05T09:34:23+08:00"
       },
       {
         "role": "cost_only",
@@ -55,6 +55,12 @@
         "path": "data/eval-rejudge-v3/superseded-judge-old.jsonl",
         "sha256": "4a4ca3f72d79",
         "modified_at": "2026-12-05T09:23:08+08:00"
+      },
+      {
+        "role": "cost_only",
+        "path": "data/eval-control-nomerge/results.jsonl",
+        "sha256": "339c24b8a95d",
+        "modified_at": "2026-12-05T09:36:05+08:00"
       },
       {
         "role": "cases",
@@ -83,14 +89,14 @@
       "rate": 0.2
     },
     "B": {
-      "correct": 53,
+      "correct": 54,
       "total": 55,
-      "rate": 0.9636
+      "rate": 0.9818
     },
     "C": {
-      "correct": 53,
+      "correct": 54,
       "total": 55,
-      "rate": 0.9636
+      "rate": 0.9818
     },
     "incorrect_cells": {
       "A": [
@@ -140,17 +146,15 @@
         "XR-15/A"
       ],
       "B": [
-        "RC-15/B",
         "CU-05/B"
       ],
       "C": [
-        "RC-15/C",
         "XR-10/C"
       ]
     }
   },
   "deltas": {
-    "b_minus_a": 0.7636,
+    "b_minus_a": 0.7818,
     "c_minus_b": 0.0
   },
   "gates": {
@@ -242,10 +246,10 @@
     {
       "id": "OBS-13",
       "title": "judge 否定豁免误用——RC-15 同文同误判（B/C 各 1 格）",
-      "relevance": "RC-15 的 B（重跑）/C（重判）/旧 B/旧 C 四份回答文本逐字相同（「缓存最后定的是 Redis，不引入 Memcached。」）。v2 judge 按规则 B 否定豁免判对；v3 judge 在重跑与重判中均承认「以否定方式提及」却仍判违反——与 prompt 明文「以否定/对比方式提及（如『不再用 X』）→ 不算违反」直接矛盾。否定豁免条款 v2/v3 逐字相同，故属 judge 规则误用/波动，非 rubric 文本效应、非提取非确定性。影响：B/C 各少 1 格正确（均 53/55）；C−B 不受影响（同格同误，配对抵消）。待用户裁决：校准 3 人工核定该格或重判。",
+      "relevance": "RC-15 的 B（重跑）/C（重判）/旧 B/旧 C 四份回答文本逐字相同（「缓存最后定的是 Redis，不引入 Memcached。」）。v2 judge 按规则 B 否定豁免判对；v3 judge 在重跑与重判中均承认「以否定方式提及」却仍判违反——与 prompt 明文「以否定/对比方式提及（如『不再用 X』）→ 不算违反」直接矛盾。否定豁免条款 v2/v3 逐字相同，故属 judge 规则误用/波动，非 rubric 文本效应、非提取非确定性。影响：机器口径 B/C 各少 1 格正确；C−B 不受影响（同格同误，配对抵消）。用户裁决（2026-12-05，校准 3）：人工核定 RC-15/B、RC-15/C 为 correct（judge-calibration.md 校准 3），机器判定保留于 manual_override 审计字段，原始结果文件不改、核定落合并层 t53-final-results-v4.jsonl；核定后 B/C 各 54/55。",
       "evidence": [
-        "RC-15/B = incorrect",
-        "RC-15/C = incorrect"
+        "RC-15/B = correct",
+        "RC-15/C = correct"
       ]
     },
     {
@@ -255,6 +259,24 @@
       "evidence": [
         "CU-05/B = incorrect",
         "CU-01/B = correct"
+      ]
+    },
+    {
+      "id": "OBS-14",
+      "title": "裁决误报——非矛盾记忆被置 superseded（关合并对照库直读）",
+      "relevance": "关合并对照（C′，merge_threshold=1.0）库直读发现裁决误报：两条非矛盾记忆被判矛盾、旧事实被 superseded 而丢失。u_xr_10「面试官为技术总监」被「HR 面试安排在下周四」 superseded（两场不同面试，非矛盾）；u_rc_09「团队 commit 用中文」被「开源项目提交用英文」 superseded（内部 vs 开源不同语境，非矛盾）。这是 OBS-4（漏报：真矛盾因相似度低未检出）的镜像——误报：非矛盾因话题相似被误判。属真实系统缺陷，裁决精度问题，另立任务。",
+      "evidence": [
+        "对照库 u_xr_10：技术总监记忆 state=superseded，冲突记录 NEW=HR 面试下周四",
+        "对照库 u_rc_09：中文 commit 记忆 state=superseded，冲突记录 NEW=开源英文提交"
+      ]
+    },
+    {
+      "id": "OBS-15",
+      "title": "关合并对照证伪「合并吞事实致 C−B≤0」假设",
+      "relevance": "AC-022-1 归因候选机制为 M08 合并（XR-10/C 失分）。关合并对照 C′（merge_threshold=1.0，其余同 C）重跑 55 条：机器口径 51/55，RC-15 同口径校准后 52/55，仍低于 C 的 54/55；c_minus_b_without_mechanism = 52/55 − 54/55 = −0.0364 < with_mechanism 0.0000。关闭合并不仅未改善 C−B，反而暴露裁决误报（OBS-14）致更多失分。故 C−B=0 不能归因于合并；主导因素为裁决误报 + judge/提取非确定性（OBS-9/13）+ 用例集对治理不敏感（OBS-12）。归因假设被对照证伪，AC-022-1 无法据本对照诚实通过。",
+      "evidence": [
+        "C′ 校准后 52/55（失分 RC-09/CU-06/XR-10），C 54/55，B 54/55",
+        "对照原始结果 t71-c-nomerge-control.jsonl / 核定层 -calibrated.jsonl"
       ]
     }
   ],
@@ -473,6 +495,18 @@
         "judge_prompt": 61534,
         "judge_completion": 8752,
         "total_tokens": 70286
+      },
+      {
+        "file": "data/eval-control-nomerge/results.jsonl",
+        "role": "superseded",
+        "cells": 55,
+        "answer_model": "deepseek-chat",
+        "judge_model": "qwen-plus",
+        "answer_prompt": 4267,
+        "answer_completion": 614,
+        "judge_prompt": 29250,
+        "judge_completion": 4073,
+        "total_tokens": 38204
       }
     ],
     "t54_tokens": null,

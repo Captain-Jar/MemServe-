@@ -148,5 +148,43 @@ C 重判 v3 见 t71-ac-rejudge-v3.jsonl，均在 docs/eval/results/）。
 即使按书面规则核正 RC-15 两格为 correct，B 54/55、C 54/55，C−B 仍 0.0000。
 
 **核正**：OBS-11 补记曾将 RC-15/B 转错归因「提取非确定性」，经逐字比对推翻，以本条为准。
-**待用户裁决**：校准 3 人工核定 RC-15（B/C）或重判该两格；在裁决前报告按实测值呈现
-（B/C 各 53/55），不悄悄改判。
+**用户裁决（2026-12-05）**：校准 3 人工核定 RC-15/B、RC-15/C 为 correct
+（judge-calibration.md 校准 3）；机器判定保留于 manual_override 审计字段，
+原始结果文件不改，核定落合并层 t53-final-results-v4.jsonl。核定后 B/C 各 54/55，
+C−B 仍 0.0000（同格同核，配对抵消）。
+
+## OBS-14（2026-12-05，T7.1 关合并对照库直读）：裁决误报——非矛盾记忆被置 superseded
+
+关合并对照（C′，merge_threshold=1.0，conflict_enabled 仍 True）库直读
+（data/eval-control-nomerge/data_c/memserve.db，只读）发现裁决误报：
+
+- u_xr_10：「面试时间定在下周二下午两点，面试官为技术总监。」(conversation_conclusion)
+  被「HR 面试安排在下周四。」(project_context) 判矛盾 → superseded。
+  两场不同面试（技术面 vs HR 面），非矛盾；技术总监事实丢失，回答「无记录」。
+- u_rc_09：「团队约定 commit message 用中文写…」(project_context)
+  被「参与开源社区的项目时，提交信息必须使用英文。」(conversation_conclusion) 判矛盾 → superseded。
+  内部团队 vs 开源社区不同语境，非矛盾；中文约定事实丢失，回答只知英文。
+
+定性：这是 OBS-4（漏报：真矛盾因 cos<0.6 未进候选）的镜像——**误报**：非矛盾因话题相似
+（cos≥0.6）进候选、judge 误判矛盾。裁决精度问题（false positive），属真实系统缺陷。
+对照库 conflict_records 共 10 条，上述两条为误报实锤（取证 data/control-conflicts.txt）。
+**另立任务**：裁决 judge 的矛盾判定精度（与 OBS-4 召回门控同源，需更细的矛盾/兼容判别）。
+
+## OBS-15（2026-12-05，T7.1 关合并对照）：对照证伪「合并吞事实致 C−B≤0」假设
+
+AC-022-1 归因候选机制 = M08 合并（XR-10/C 唯一输格，OBS-2）。用户裁决跑关合并对照。
+C′（merge_threshold=1.0 等效关合并，其余配置与 C 全同）重跑 55 条：
+- 机器口径 51/55 = 92.73%（失分 RC-09/RC-15/CU-06/XR-10）；
+- RC-15 同口径校准 3 核定后 52/55 = 94.55%（失分 RC-09/CU-06/XR-10）；
+- C（v4 核定后）54/55，B（v4）54/55。
+- c_minus_b_with_mechanism = C−B = 0.0000；
+  c_minus_b_without_mechanism = C′−B = 52/55 − 54/55 = −0.0364。
+
+**关闭合并未改善 C−B，反而更差**：XR-10 在对照中仍失分（改由裁决误报 superseded 技术总监，
+OBS-14），RC-09 新增失分（裁决误报 superseded 中文约定）。故 C−B=0 **不能归因于合并**；
+主导因素为裁决误报（OBS-14）+ judge/提取非确定性（OBS-9/13）+ 用例集对治理不敏感（OBS-12）。
+
+**结论**：归因假设被对照证伪。AC-022-1 要求「指明是哪条治理机制导致」+ 关闭该机制的对照测量；
+本对照关闭合并后 C−B 更负，无法诚实指向「关闭某机制可改善 C−B」的归因。
+门禁是否据实保持未通过、或改测裁决误报机制（conflict_enabled=False 对照），待用户裁决。
+留痕：t71-c-nomerge-control.jsonl（原始）/ -calibrated.jsonl（RC-15 核定层）。

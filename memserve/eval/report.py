@@ -433,8 +433,10 @@ OBSERVATIONS = [
                   "v3 judge 在重跑与重判中均承认「以否定方式提及」却仍判违反——与 prompt 明文"
                   "「以否定/对比方式提及（如『不再用 X』）→ 不算违反」直接矛盾。否定豁免条款 v2/v3 "
                   "逐字相同，故属 judge 规则误用/波动，非 rubric 文本效应、非提取非确定性。"
-                  "影响：B/C 各少 1 格正确（均 53/55）；C−B 不受影响（同格同误，配对抵消）。"
-                  "待用户裁决：校准 3 人工核定该格或重判。",
+                  "影响：机器口径 B/C 各少 1 格正确；C−B 不受影响（同格同误，配对抵消）。"
+                  "用户裁决（2026-12-05，校准 3）：人工核定 RC-15/B、RC-15/C 为 correct"
+                  "（judge-calibration.md 校准 3），机器判定保留于 manual_override 审计字段，"
+                  "原始结果文件不改、核定落合并层 t53-final-results-v4.jsonl；核定后 B/C 各 54/55。",
      "evidence": [("cell", "RC-15", "B"), ("cell", "RC-15", "C")]},
     {"id": "OBS-12", "title": "治理价值在当前用例集上测不出来（回答模型自行推理更新）",
      "relevance": "治理价值在当前用例集上测不出来，原因是回答模型能从原文自行推理出更新，"
@@ -443,6 +445,23 @@ OBSERVATIONS = [
                   "用户裁决（2026-12-05）：不补第 2、3 次重复运行（55 条分辨率下重复买不到新信息）；"
                   "提升分辨力的方向是扩充 CU-05 型冲突用例，涉及冻结用例集变更，另议。",
      "evidence": [("cell", "CU-05", "B"), ("cell", "CU-01", "B")]},
+    {"id": "OBS-14", "title": "裁决误报——非矛盾记忆被置 superseded（关合并对照库直读）",
+     "relevance": "关合并对照（C′，merge_threshold=1.0）库直读发现裁决误报：两条非矛盾记忆被判矛盾、"
+                  "旧事实被 superseded 而丢失。u_xr_10「面试官为技术总监」被「HR 面试安排在下周四」"
+                  " superseded（两场不同面试，非矛盾）；u_rc_09「团队 commit 用中文」被「开源项目提交用英文」"
+                  " superseded（内部 vs 开源不同语境，非矛盾）。这是 OBS-4（漏报：真矛盾因相似度低未检出）"
+                  "的镜像——误报：非矛盾因话题相似被误判。属真实系统缺陷，裁决精度问题，另立任务。",
+     "evidence": [("raw", "对照库 u_xr_10：技术总监记忆 state=superseded，冲突记录 NEW=HR 面试下周四"),
+                  ("raw", "对照库 u_rc_09：中文 commit 记忆 state=superseded，冲突记录 NEW=开源英文提交")]},
+    {"id": "OBS-15", "title": "关合并对照证伪「合并吞事实致 C−B≤0」假设",
+     "relevance": "AC-022-1 归因候选机制为 M08 合并（XR-10/C 失分）。关合并对照 C′（merge_threshold=1.0，"
+                  "其余同 C）重跑 55 条：机器口径 51/55，RC-15 同口径校准后 52/55，仍低于 C 的 54/55；"
+                  "c_minus_b_without_mechanism = 52/55 − 54/55 = −0.0364 < with_mechanism 0.0000。"
+                  "关闭合并不仅未改善 C−B，反而暴露裁决误报（OBS-14）致更多失分。故 C−B=0 不能归因于合并；"
+                  "主导因素为裁决误报 + judge/提取非确定性（OBS-9/13）+ 用例集对治理不敏感（OBS-12）。"
+                  "归因假设被对照证伪，AC-022-1 无法据本对照诚实通过。",
+     "evidence": [("raw", "C′ 校准后 52/55（失分 RC-09/CU-06/XR-10），C 54/55，B 54/55"),
+                  ("raw", "对照原始结果 t71-c-nomerge-control.jsonl / 核定层 -calibrated.jsonl")]},
 ]
 
 MANDATORY_LIMITATIONS = ("L-1", "L-2", "L-3")  # 任务 T5.5 §三 ⑦ 要求必须包含的三条
@@ -451,7 +470,9 @@ MANDATORY_LIMITATIONS = ("L-1", "L-2", "L-3")  # 任务 T5.5 §三 ⑦ 要求必
 def _resolve_evidence(selectors: list[tuple], cells: dict, quality: dict) -> list[str]:
     out = []
     for sel in selectors:
-        if sel[0] == "cell":
+        if sel[0] == "raw":
+            out.append(sel[1])  # 字面证据（对照实验库直读等不在主 cells 内的取证，T7.1）
+        elif sel[0] == "cell":
             rec = cells.get((sel[1], sel[2]))
             out.append(f"{sel[1]}/{sel[2]} = {rec['verdict']}" if rec else f"{sel[1]}/{sel[2]}：数据中无此格")
         elif sel[0] == "gate":
@@ -586,6 +607,9 @@ def main(argv=None) -> int:
     p.add_argument("--ac022-2-threshold", type=float, default=AC022_2_THRESHOLD)
     p.add_argument("--manual-extraction", default="%d/%d" % MANUAL_EXTRACTION_DEFAULT,
                    help="提取门禁人工确认口径 分子/分母；填 none 表示不提供")
+    p.add_argument("--attribution", default=None,
+                   help="归因分析 JSON 文件（C−B ≤ 0 时 AC-022-1 必需；G10 $.attribution 对象，"
+                        "含 mechanism/analysis/control_measurement，T7.1 增）")
     p.add_argument("--out-dir", default="docs/eval")
     args = p.parse_args(argv)
 
@@ -593,11 +617,14 @@ def main(argv=None) -> int:
         return [Path(x) for x in text.split(",") if x]
 
     manual = None if args.manual_extraction == "none" else tuple(int(x) for x in args.manual_extraction.split("/"))
+    attribution = (json.loads(Path(args.attribution).read_text(encoding="utf-8"))
+                   if args.attribution else None)
     # 主体 + 重跑覆盖数据一并交给 merge_results，按 mtime 最新覆盖旧（--overlay 曾漏传）
     report = build_report(split(args.results) + split(args.overlay), split(args.cost_results),
                           Path(args.cases), Path(args.gate),
                           Path(args.gate_previous) if args.gate_previous else None,
-                          ac022_2_threshold=args.ac022_2_threshold, manual_extraction=manual)
+                          ac022_2_threshold=args.ac022_2_threshold, manual_extraction=manual,
+                          attribution=attribution)
     errors = validate_report(report)
     if errors:
         print("report.json 不符合 G10 schema：")
@@ -605,6 +632,7 @@ def main(argv=None) -> int:
             print("  " + e)
         return 1
     out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     (out / "report.md").write_text(render_markdown(report), encoding="utf-8")
     acc, d = report["accuracy"], report["deltas"]

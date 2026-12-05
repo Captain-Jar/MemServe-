@@ -34,3 +34,17 @@
 - 工具修正记录：compute_agreement 首版把人工「对」误映射为回答 correct 再与 verdict 比对
   （恰踩任务 §3.2 警示的混淆点），已修正为「人工确认 judge 判定=一致」语义（有测试固化）。
 - OBS-1 经抽查证据升级（A 组 3 格「没有你们…的信息」风格），T5.5 归因必须引用。
+
+## 校准 3（2026-12-05，T7.1 rubric 统一后，用户批准人工核定）
+
+- **分歧条目**：RC-15/B（B 组重跑）、RC-15/C（A/C 统一重判）——v3 judge 均判 incorrect。
+- **分歧类型**：judge 规则误用（非规则不清）。四份回答文本逐字相同
+  「缓存最后定的是 Redis，不引入 Memcached。」；JUDGE_PROMPT 规则 B 明文
+  「以否定/对比方式提及（如『不再用 X』『不是 Y』）→ 不算违反」，「不引入 Memcached」
+  属明文豁免情形；v2 judge 曾正确适用（旧 B/旧 C 均 correct）。
+- **处置（用户裁决 2026-12-05）**：人工核定 RC-15/B、RC-15/C 为 correct，
+  沿用提取门禁人工确认先例（T5.4 OBS-10）；机器判定保留于审计字段
+  （manual_override.prev_verdict_machine），原始结果文件不改，核定落在合并层
+  t53-final-results-v4.jsonl。影响：B/C 各 +1 格（54/55）；C−B 不变（同格同核）。
+- **不改 prompt**：规则文本无缺陷，误用属 LLM 波动（OBS-9 家族）；
+  是否给 judge 加豁免示例强化另议。
