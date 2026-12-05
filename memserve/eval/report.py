@@ -419,13 +419,30 @@ OBSERVATIONS = [
                   "（旧 B 库实有 10 条 superseded + 10 条冲突记录），「无治理」对照失效，"
                   "旧 C−B=+0.0182（B 53/55、C 54/55）作废。T7.1 接线开关并经行为面探针验证"
                   "（B superseded=0/active=2，C 阳性对照 superseded=1）后，B 组 55 条于 2026-12-05 "
-                  "全新环境重跑（rubric v3）；新 C−B 以本报告 §③ 为准。A/C 组复用旧结果未重跑；"
-                  "旧结果文件保留于 docs/eval/results/t53-final-results.jsonl，新合并结果见 "
-                  "t53-final-results-v2.jsonl。重跑后 B 仍 53/55 但失分格换血："
-                  "RC-15、CU-05 转错（CU-05 为冲突用例，朴素并存答错），XR-06、XR-10 转对"
-                  "（旧合并吞事实失分消失，提取/合并非确定性所致）；新 B 库 superseded=0、"
-                  "冲突记录=0，对照有效性经库直读核验。",
+                  "全新环境重跑（rubric v3）；新 C−B 以本报告 §③ 为准。A/C 组回答复用旧结果未重跑"
+                  "（判定后经 L-5 统一 judge-only 重判至 v3，见 OBS-12）；旧结果文件保留于 "
+                  "docs/eval/results/t53-final-results.jsonl，合并结果依次见 t53-final-results-v2.jsonl"
+                  "（B 重跑）与 t53-final-results-v3.jsonl（rubric 统一）。重跑后 B 仍 53/55 但失分格换血："
+                  "CU-05 转错（冲突用例，朴素并存答错）；RC-15 转错系 judge 否定豁免误用（OBS-13），"
+                  "非系统差异；XR-06、XR-10 转对（旧合并吞事实失分消失，提取/合并非确定性所致）；"
+                  "新 B 库 superseded=0、冲突记录=0，对照有效性经库直读核验。",
      "evidence": [("cell", "CU-05", "B"), ("cell", "XR-10", "B")]},
+    {"id": "OBS-13", "title": "judge 否定豁免误用——RC-15 同文同误判（B/C 各 1 格）",
+     "relevance": "RC-15 的 B（重跑）/C（重判）/旧 B/旧 C 四份回答文本逐字相同"
+                  "（「缓存最后定的是 Redis，不引入 Memcached。」）。v2 judge 按规则 B 否定豁免判对；"
+                  "v3 judge 在重跑与重判中均承认「以否定方式提及」却仍判违反——与 prompt 明文"
+                  "「以否定/对比方式提及（如『不再用 X』）→ 不算违反」直接矛盾。否定豁免条款 v2/v3 "
+                  "逐字相同，故属 judge 规则误用/波动，非 rubric 文本效应、非提取非确定性。"
+                  "影响：B/C 各少 1 格正确（均 53/55）；C−B 不受影响（同格同误，配对抵消）。"
+                  "待用户裁决：校准 3 人工核定该格或重判。",
+     "evidence": [("cell", "RC-15", "B"), ("cell", "RC-15", "C")]},
+    {"id": "OBS-12", "title": "治理价值在当前用例集上测不出来（回答模型自行推理更新）",
+     "relevance": "治理价值在当前用例集上测不出来，原因是回答模型能从原文自行推理出更新，"
+                  "不依赖系统的裁决结果。12 条冲突用例 B 组对了 11 条即为证据。"
+                  "唯一显形的 CU-05 属于边缘情况（原文无显式否定标记）。"
+                  "用户裁决（2026-12-05）：不补第 2、3 次重复运行（55 条分辨率下重复买不到新信息）；"
+                  "提升分辨力的方向是扩充 CU-05 型冲突用例，涉及冻结用例集变更，另议。",
+     "evidence": [("cell", "CU-05", "B"), ("cell", "CU-01", "B")]},
 ]
 
 MANDATORY_LIMITATIONS = ("L-1", "L-2", "L-3")  # 任务 T5.5 §三 ⑦ 要求必须包含的三条
@@ -483,15 +500,21 @@ def build_limitations(cells: dict, quality: dict) -> list[dict]:
                  + "。" + (f"最终批次 {quality['source']} 未包含召回门禁，"
                            f"{'、'.join(stale)} 组沿用更早批次的数据，之后没有重跑。" if stale else "")},
         {"id": "L-5", "mandatory": False, "source_obs": None,
-         "text": f"评分 rubric 非完全统一：{main_version} 占 {versions[main_version]} 格"
-                 + "".join(f"，{v} 为 {c}" for v, c in minority.items())
-                 + "。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。"},
+         "text": (f"评分 rubric 统一为 {main_version}（{versions[main_version]} 格）。"
+                  if not minority else
+                  f"评分 rubric 非完全统一：{main_version} 占 {versions[main_version]} 格"
+                  + "".join(f"，{v} 为 {c}" for v, c in minority.items())
+                  + "。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。")
+                 + (f" 含 judge-only 重判格 {sum(1 for r in cells.values() if 'prev_verdict_v2' in r)} 个"
+                    "（回答文本不变，prev_verdict_v2 审计保留旧判；重判批次见 data_sources 与费用表）。"
+                    if any("prev_verdict_v2" in r for r in cells.values()) else "")},
         {"id": "L-6", "mandatory": False, "source_obs": "OBS-8",
          "text": "EX-17 的类型归属仍待裁决（收窄提取条款措辞或调整标注口径），裁决前提取门禁的机器判定带 1 格确定失败。"},
         {"id": "L-7", "mandatory": False, "source_obs": "OBS-11",
          "text": "165 格矩阵为单次运行（B 组 T7.1 重跑后仍为单次），无重复运行/多 seed/置信区间；"
                  "55 条样本下 1 格 = 1.82pp，个位数格差与 0 在统计上不可区分。"
-                 "是否补第 2、3 次运行做区间估计待用户裁决。"},
+                 "用户裁决（2026-12-05）：不补重复运行；提升分辨力需扩充「原文无显式否定标记」"
+                 "冲突用例（OBS-12），涉及冻结用例集变更，另议。"},
     ]
     return items
 

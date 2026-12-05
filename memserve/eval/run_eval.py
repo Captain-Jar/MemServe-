@@ -49,6 +49,8 @@ AGENT_SYSTEM_BC = (
 )
 
 # judge prompt 全文与 docs/eval/judge-rubric.md §4 保持一致（修订须同步）
+# RUBRIC_VERSION 与 JUDGE_PROMPT 同步修订（T7.1：戳记曾漏改 v2，重判工具 rejudge.py 共用此常量）
+RUBRIC_VERSION = "v3"
 # v2（2026-12-05 校准）：显式传 expected_kind + 规则适用性条款——观察批发现 judge 对
 # 无 kind 字段的 content 类 expected 误用 no_record 规则（A/RC-06「没有信息」被误判对）
 JUDGE_PROMPT = """你是记忆服务的评测 judge。只依据「期望判定标准」判断「被测回答」是否正确，输出二值判定。
@@ -256,7 +258,7 @@ def run_cell(group, case, services, answer_llm, judge_llm) -> dict:
         "setup_flags": flags, "memories_count": len(memories) if memories is not None else None,
         "usage_answer": usage_a, "usage_judge": usage_j,
         "answer_model": answer_llm.model, "judge_model": judge_llm.model,
-        "rubric_version": "v3",  # T7.1 核正：JUDGE_PROMPT 自校准 2 起已是 v3 全文（rubric §4），原戳 v2 系漏改
+        "rubric_version": RUBRIC_VERSION,  # T7.1 核正：JUDGE_PROMPT 自校准 2 起已是 v3 全文（rubric §4），原戳 v2 系漏改
     }
 
 

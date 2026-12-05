@@ -195,7 +195,8 @@ def render_markdown(report: dict) -> str:
     add()
     add(f"- `final` 行是合并后的终版数据，每格只计一次；`superseded` 行是不参与报告的早期试跑批次，"
         "结果已被更新的数据取代，但调用已经发生，所以计入费用。")
-    add("- 终版数据中被重判覆盖的调用没有留痕，其用量无法统计，不在上表内。")
+    add("- judge-only 重判（T7.1 起）的旧 judge 调用经 usage_judge_prev 留痕，并单列 superseded 费用批"
+        "（回答调用未重跑，不重复计费）；更早期无留痕的重判用量仍无法统计。")
     add(f"- T5.4：{cost['t54_note']}。")
     add(f"- 金额：{cost['amount_note']}。")
     add()
