@@ -395,8 +395,9 @@ OBSERVATIONS = [
     {"id": "OBS-2", "title": "合并吞事实（XR-06 / XR-10）",
      "relevance": "高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，"
                   "回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；"
-                  "本次 C−B > 0 未触发归因，但它是后续 C−B ≤ 0 时的核心归因素材。",
-     "evidence": [("cell", "XR-06", "B"), ("cell", "XR-10", "B"), ("cell", "XR-10", "C")]},
+                  "C−B ≤ 0 时它是核心归因素材。T7.1 重跑后 B 侧 XR-06/XR-10 因提取/合并"
+                  "非确定性转对（OBS-11），机制未修复仍在：XR-10/C 仍因此失分。",
+     "evidence": [("cell", "XR-10", "C")]},
     {"id": "OBS-4", "title": "矛盾召回设计局限（CT-03）",
      "relevance": "矛盾召回按语义相似度取候选：CT-03「住杭州」与「搬到苏州」相似度低于 0.6 矛盾检查阈值，"
                   "未进候选检查，两条并存。逻辑矛盾 ≠ 语义相似，属设计局限；用户裁决不调低阈值（会引入噪声候选）。",
@@ -413,6 +414,18 @@ OBSERVATIONS = [
      "relevance": "提取门禁 uncertain 全部为同义改写致要点词不连续，程序包含判定拿不准，人工确认语义覆盖。"
                   "「结构化比对不走 LLM-as-judge」与「提取普遍同义改写」存在冲突，判定方式是否重设计待裁决。",
      "evidence": [("gate_stat", "extraction")]},
+    {"id": "OBS-11", "title": "B 组重跑（T7.1 conflict_enabled 死开关修复）",
+     "relevance": "旧 B 组结果产自 conflict_enabled 无消费点时期：配置 false 但裁决实际执行"
+                  "（旧 B 库实有 10 条 superseded + 10 条冲突记录），「无治理」对照失效，"
+                  "旧 C−B=+0.0182（B 53/55、C 54/55）作废。T7.1 接线开关并经行为面探针验证"
+                  "（B superseded=0/active=2，C 阳性对照 superseded=1）后，B 组 55 条于 2026-12-05 "
+                  "全新环境重跑（rubric v3）；新 C−B 以本报告 §③ 为准。A/C 组复用旧结果未重跑；"
+                  "旧结果文件保留于 docs/eval/results/t53-final-results.jsonl，新合并结果见 "
+                  "t53-final-results-v2.jsonl。重跑后 B 仍 53/55 但失分格换血："
+                  "RC-15、CU-05 转错（CU-05 为冲突用例，朴素并存答错），XR-06、XR-10 转对"
+                  "（旧合并吞事实失分消失，提取/合并非确定性所致）；新 B 库 superseded=0、"
+                  "冲突记录=0，对照有效性经库直读核验。",
+     "evidence": [("cell", "CU-05", "B"), ("cell", "XR-10", "B")]},
 ]
 
 MANDATORY_LIMITATIONS = ("L-1", "L-2", "L-3")  # 任务 T5.5 §三 ⑦ 要求必须包含的三条
@@ -475,6 +488,10 @@ def build_limitations(cells: dict, quality: dict) -> list[dict]:
                  + "。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。"},
         {"id": "L-6", "mandatory": False, "source_obs": "OBS-8",
          "text": "EX-17 的类型归属仍待裁决（收窄提取条款措辞或调整标注口径），裁决前提取门禁的机器判定带 1 格确定失败。"},
+        {"id": "L-7", "mandatory": False, "source_obs": "OBS-11",
+         "text": "165 格矩阵为单次运行（B 组 T7.1 重跑后仍为单次），无重复运行/多 seed/置信区间；"
+                 "55 条样本下 1 格 = 1.82pp，个位数格差与 0 在统计上不可区分。"
+                 "是否补第 2、3 次运行做区间估计待用户裁决。"},
     ]
     return items
 

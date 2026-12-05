@@ -79,3 +79,39 @@ T5.5 归因注意：裁决门禁存在单次波动翻转风险，需区分「机
 不连续（程序包含判定拿不准；两轮人工确认均语义全覆盖）。「结构化比对不走 LLM-as-judge」
 （T5.1 冻结口径）与「提取普遍同义改写」的现实冲突。**判定方式是否重设计
 （如 LLM 辅助语义覆盖判定 + 人工抽检）待用户裁决；T5.5 报告应引用本条。**
+
+## OBS-11（2026-12-05，T7.1 修复后 B 组重跑）：conflict_enabled 死开关——旧对照失效，旧 C−B 作废
+
+外部代码评审发现：`[internal] conflict_enabled` 有冻结需求语义（00-需求文档.md:416
+「关 → 禁用冲突裁决，矛盾按新条目写入、不置 superseded」）但全仓无生产消费点，
+router 无条件裁决。实锤：旧 B 组配置 conflict_enabled=false（data/eval-envs/group_b.toml），
+库内实有 10 条 superseded + 10 条 conflict_records（只读查询核对）——B 组实际跑着
+与 C 几乎相同的写入侧治理，12 条冲突用例 B 全对不是「朴素记忆够用」而是「B 也在治理」。
+另核出：全量首跑（rubric v2）C−B=0.0000（T5.3-run-eval.md §8），headline +0.0182
+全部来自校准 2（v3）重判 3 格的净效果（RC-02/C、RC-16/C、RC-16/B，prev_verdict_v2 审计字段）。
+
+处置（T7.1，用户确认）：
+1. router._try_route ① 矛盾检查接开关（只禁裁决不禁合并）；新增 7 例开关行为测试；
+2. build_envs 增行为面校验：B 探针 + C 阳性对照（独立 probe data_dir，不写评测库），
+   真实链路实测 B superseded=0/active=2、C superseded=1/active=1；
+3. B 组 55 条全新环境重跑（data/eval-envs-rerun-t71 → data/eval-results-t71），
+   A/C 复用旧结果；**旧 C−B=+0.0182 作废**，新值见重跑后 report.md §③；
+4. 留痕：旧合并结果 docs/eval/results/t53-final-results.jsonl 保留不删，
+   新合并结果 t53-final-results-v2.jsonl，B 组重跑原始结果 t71-b-rerun-results.jsonl。
+
+连带核正：run_eval 结果戳 rubric_version 原为 "v2"，但 JUDGE_PROMPT 自校准 2 起已是
+v3 全文——戳记漏改，T7.1 改为 "v3"（重跑 B 组 55 格均 v3；A/C 旧格仍 v2，L-5 混用持续）。
+剩余未解决：rubric v2/v3 混用（L-5）、单次运行无置信区间（L-7）、
+合并吞事实（OBS-2）、矛盾召回相似度门控（OBS-4）。
+
+### OBS-11 重跑结果补记（2026-12-05，跑完后核验）
+
+新 B 库直读：superseded=0、conflict_records=0（active 79 / deleted 12）——开关全程生效，
+对照有效。B 仍 53/55 = 96.36%，但 4 格翻转（净变化 0）：
+- RC-15：correct→incorrect（召回类，提取非确定性）；
+- CU-05：correct→incorrect（**冲突用例**：无裁决时新旧并存，回答模型答错——治理价值的真实失分点）；
+- XR-06 / XR-10：incorrect→correct（旧「合并吞事实」失分消失；合并在 B 仍开启，
+  翻转来自独立重放的提取/合并非确定性，非开关效果）。
+新失分格 B={RC-15, CU-05}、C={XR-10}：配对不一致格 b=2、c=1，McNemar 精确 p=1.0，
+C−B=+0.0182 数值与旧报告巧合相同，但**旧值作废、新值对照有效**；统计上仍与 0 不可区分（L-7）。
+setup_flags 0/55；rubric v3 ×55。

@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema_version": "g10/1",
-    "generated_at": "2026-12-05T04:32:24+08:00",
+    "generated_at": "2026-12-05T09:08:36+08:00",
     "generator": "memserve/eval/report.py",
     "groups": [
       "A",
@@ -13,47 +13,25 @@
     "cell_count": 165,
     "missing_cells": [],
     "rubric_versions": {
-      "v2": 162,
-      "v3": 3
+      "v2": 108,
+      "v3": 57
     },
     "merge": {
       "rule": "同一 case_id × group 多次出现时，按结果文件 mtime 最新覆盖旧；mtime 相同且结果不同则报错",
       "files": [
         {
-          "path": "data/eval-results/results.jsonl",
+          "path": "docs/eval/results/t53-final-results-v2.jsonl",
           "records": 165,
           "used_cells": 165
-        },
-        {
-          "path": "data/eval-fg6/results.jsonl",
-          "records": 18,
-          "used_cells": 0
-        },
-        {
-          "path": "data/eval-rerun/results.jsonl",
-          "records": 6,
-          "used_cells": 0
         }
       ]
     },
     "data_sources": [
       {
         "role": "results",
-        "path": "data/eval-results/results.jsonl",
-        "sha256": "c357d4bcc901",
-        "modified_at": "2026-12-05T02:28:23+08:00"
-      },
-      {
-        "role": "results",
-        "path": "data/eval-fg6/results.jsonl",
-        "sha256": "2303f74e89ab",
-        "modified_at": "2026-12-05T02:04:59+08:00"
-      },
-      {
-        "role": "results",
-        "path": "data/eval-rerun/results.jsonl",
-        "sha256": "ee6075526e8d",
-        "modified_at": "2026-12-05T02:27:48+08:00"
+        "path": "docs/eval/results/t53-final-results-v2.jsonl",
+        "sha256": "85d15cef4138",
+        "modified_at": "2026-12-05T09:07:44+08:00"
       },
       {
         "role": "cost_only",
@@ -66,6 +44,12 @@
         "path": "data/eval-limit10/results.jsonl",
         "sha256": "1a2aab052748",
         "modified_at": "2026-12-05T01:53:22+08:00"
+      },
+      {
+        "role": "cost_only",
+        "path": "data/eval-results-t71/superseded-b-old.jsonl",
+        "sha256": "0b6373c8937a",
+        "modified_at": "2026-12-05T09:07:44+08:00"
       },
       {
         "role": "cases",
@@ -151,8 +135,8 @@
         "XR-15/A"
       ],
       "B": [
-        "XR-06/B",
-        "XR-10/B"
+        "RC-15/B",
+        "CU-05/B"
       ],
       "C": [
         "XR-10/C"
@@ -197,10 +181,8 @@
     {
       "id": "OBS-2",
       "title": "合并吞事实（XR-06 / XR-10）",
-      "relevance": "高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；本次 C−B > 0 未触发归因，但它是后续 C−B ≤ 0 时的核心归因素材。",
+      "relevance": "高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；C−B ≤ 0 时它是核心归因素材。T7.1 重跑后 B 侧 XR-06/XR-10 因提取/合并非确定性转对（OBS-11），机制未修复仍在：XR-10/C 仍因此失分。",
       "evidence": [
-        "XR-06/B = incorrect",
-        "XR-10/B = incorrect",
         "XR-10/C = incorrect"
       ]
     },
@@ -235,6 +217,15 @@
       "evidence": [
         "extraction uncertain 6/20 = 30%"
       ]
+    },
+    {
+      "id": "OBS-11",
+      "title": "B 组重跑（T7.1 conflict_enabled 死开关修复）",
+      "relevance": "旧 B 组结果产自 conflict_enabled 无消费点时期：配置 false 但裁决实际执行（旧 B 库实有 10 条 superseded + 10 条冲突记录），「无治理」对照失效，旧 C−B=+0.0182（B 53/55、C 54/55）作废。T7.1 接线开关并经行为面探针验证（B superseded=0/active=2，C 阳性对照 superseded=1）后，B 组 55 条于 2026-12-05 全新环境重跑（rubric v3）；新 C−B 以本报告 §③ 为准。A/C 组复用旧结果未重跑；旧结果文件保留于 docs/eval/results/t53-final-results.jsonl，新合并结果见 t53-final-results-v2.jsonl。重跑后 B 仍 53/55 但失分格换血：RC-15、CU-05 转错（CU-05 为冲突用例，朴素并存答错），XR-06、XR-10 转对（旧合并吞事实失分消失，提取/合并非确定性所致）；新 B 库 superseded=0、冲突记录=0，对照有效性经库直读核验。",
+      "evidence": [
+        "CU-05/B = incorrect",
+        "XR-10/B = correct"
+      ]
     }
   ],
   "limitations": [
@@ -266,13 +257,19 @@
       "id": "L-5",
       "mandatory": false,
       "source_obs": null,
-      "text": "评分 rubric 非完全统一：v2 占 162 格，v3 为 ['RC-02/C', 'RC-16/B', 'RC-16/C']。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。"
+      "text": "评分 rubric 非完全统一：v2 占 108 格，v3 为 ['CU-01/B', 'CU-02/B', 'CU-03/B', 'CU-04/B', 'CU-05/B', 'CU-06/B', 'CU-07/B', 'CU-08/B', 'CU-09/B', 'CU-10/B', 'CU-11/B', 'CU-12/B', 'FG-01/B', 'FG-02/B', 'FG-03/B', 'FG-04/B', 'FG-05/B', 'FG-06/B', 'FG-07/B', 'FG-08/B', 'FG-09/B', 'FG-10/B', 'FG-11/B', 'FG-12/B', 'RC-01/B', 'RC-02/B', 'RC-02/C', 'RC-03/B', 'RC-04/B', 'RC-05/B', 'RC-06/B', 'RC-07/B', 'RC-08/B', 'RC-09/B', 'RC-10/B', 'RC-11/B', 'RC-12/B', 'RC-13/B', 'RC-14/B', 'RC-15/B', 'RC-16/B', 'RC-16/C', 'XR-01/B', 'XR-02/B', 'XR-03/B', 'XR-04/B', 'XR-05/B', 'XR-06/B', 'XR-07/B', 'XR-08/B', 'XR-09/B', 'XR-10/B', 'XR-11/B', 'XR-12/B', 'XR-13/B', 'XR-14/B', 'XR-15/B']。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。"
     },
     {
       "id": "L-6",
       "mandatory": false,
       "source_obs": "OBS-8",
       "text": "EX-17 的类型归属仍待裁决（收窄提取条款措辞或调整标注口径），裁决前提取门禁的机器判定带 1 格确定失败。"
+    },
+    {
+      "id": "L-7",
+      "mandatory": false,
+      "source_obs": "OBS-11",
+      "text": "165 格矩阵为单次运行（B 组 T7.1 重跑后仍为单次），无重复运行/多 seed/置信区间；55 条样本下 1 格 = 1.82pp，个位数格差与 0 在统计上不可区分。是否补第 2、3 次运行做区间估计待用户裁决。"
     }
   ],
   "quality": {
@@ -393,11 +390,11 @@
         "cells": 165,
         "answer_model": "deepseek-chat",
         "judge_model": "qwen-plus",
-        "answer_prompt": 10016,
-        "answer_completion": 9268,
-        "judge_prompt": 90084,
-        "judge_completion": 12787,
-        "total_tokens": 122155
+        "answer_prompt": 10044,
+        "answer_completion": 9565,
+        "judge_prompt": 92220,
+        "judge_completion": 13255,
+        "total_tokens": 125084
       },
       {
         "file": "data/eval-dryrun/results.jsonl",
@@ -422,6 +419,18 @@
         "judge_prompt": 16743,
         "judge_completion": 2369,
         "total_tokens": 22903
+      },
+      {
+        "file": "data/eval-results-t71/superseded-b-old.jsonl",
+        "role": "superseded",
+        "cells": 55,
+        "answer_model": "deepseek-chat",
+        "judge_model": "qwen-plus",
+        "answer_prompt": 4354,
+        "answer_completion": 556,
+        "judge_prompt": 27371,
+        "judge_completion": 3809,
+        "total_tokens": 36090
       }
     ],
     "t54_tokens": null,

@@ -256,7 +256,7 @@ def run_cell(group, case, services, answer_llm, judge_llm) -> dict:
         "setup_flags": flags, "memories_count": len(memories) if memories is not None else None,
         "usage_answer": usage_a, "usage_judge": usage_j,
         "answer_model": answer_llm.model, "judge_model": judge_llm.model,
-        "rubric_version": "v2",
+        "rubric_version": "v3",  # T7.1 核正：JUDGE_PROMPT 自校准 2 起已是 v3 全文（rubric §4），原戳 v2 系漏改
     }
 
 

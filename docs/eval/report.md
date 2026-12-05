@@ -1,6 +1,6 @@
 # MemServe 评测报告（T5.5 · 双差值报告）
 
-- 生成时间：2026-12-05T04:32:24+08:00　　格式：G10（schema `g10/1`，字段定义见 `docs/eval/report-schema.md`）
+- 生成时间：2026-12-05T09:08:36+08:00　　格式：G10（schema `g10/1`，字段定义见 `docs/eval/report-schema.md`）
 - 数据：用例 55 条 × 3 组 = 165 格，实际 165 格，缺失 0 格
 
 ## ① 一句话结论
@@ -15,8 +15,8 @@
 | B | 有记忆、无治理 | 53 | 55 | 96.36% |
 | C | 有记忆 + 治理 | 54 | 55 | 98.18% |
 
-- 失分格：A 组 44 格（无记忆基线，逐格见 report.json 的 `accuracy.incorrect_cells.A`）；B 组 2 格：XR-06/B、XR-10/B；C 组 1 格：XR-10/C。
-- 评分 rubric 版本分布：v2 162 格、v3 3 格。
+- 失分格：A 组 44 格（无记忆基线，逐格见 report.json 的 `accuracy.incorrect_cells.A`）；B 组 2 格：RC-15/B、CU-05/B；C 组 1 格：XR-10/C。
+- 评分 rubric 版本分布：v2 108 格、v3 57 格。
 
 ## ③ 双差值
 
@@ -65,8 +65,8 @@ AC-022-2（口径：`docs/02-design/00-需求文档.md:436`）：C 组在「遗�
 
 - **OBS-1 A 组回答风格差异**：A 组（无记忆）在遗忘类/缺信息问题上倾向「指出缺上下文/反问澄清」，B/C 组倾向「声明无记录」，judge 对前者多判 incorrect。B−A 差值中有一部分来自回答风格差异而非纯粹的「知道与否」，不应把 B−A 全部解读为记忆能力差异；B−A 门禁判定按冻结口径不受影响。
   - 证据（取自数据）：RC-06/A = incorrect；RC-08/A = incorrect；XR-07/A = incorrect
-- **OBS-2 合并吞事实（XR-06 / XR-10）**：高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；本次 C−B > 0 未触发归因，但它是后续 C−B ≤ 0 时的核心归因素材。
-  - 证据（取自数据）：XR-06/B = incorrect；XR-10/B = incorrect；XR-10/C = incorrect
+- **OBS-2 合并吞事实（XR-06 / XR-10）**：高相似记忆被合并后 content 只保留一方，另一方进 content_history，search 只返回 content，回答模型看不到被合并的事实而答「无记录」。属真实系统缺陷（非 judge 缺陷）；C−B ≤ 0 时它是核心归因素材。T7.1 重跑后 B 侧 XR-06/XR-10 因提取/合并非确定性转对（OBS-11），机制未修复仍在：XR-10/C 仍因此失分。
+  - 证据（取自数据）：XR-10/C = incorrect
 - **OBS-4 矛盾召回设计局限（CT-03）**：矛盾召回按语义相似度取候选：CT-03「住杭州」与「搬到苏州」相似度低于 0.6 矛盾检查阈值，未进候选检查，两条并存。逻辑矛盾 ≠ 语义相似，属设计局限；用户裁决不调低阈值（会引入噪声候选）。
   - 证据（取自数据）：CT-03 = fail（状态或冲突记录不符期望）
 - **OBS-8 EX-17 类型回归（排期条款与标注边界冲突）**：提取提示词加类型边界条款修好 EX-13 后，EX-17「演示定在下周五」被归 conversation_conclusion（标注期望 project_context）。待裁决：收窄条款措辞，或调整标注口径。
@@ -75,6 +75,8 @@ AC-022-2（口径：`docs/02-design/00-需求文档.md:436`）：C 组在「遗�
   - 证据（取自数据）：CT-02 = fail（提取缺失：old=0 new=1）
 - **OBS-10 uncertain 30% 系统性重现——程序要点判定短板**：提取门禁 uncertain 全部为同义改写致要点词不连续，程序包含判定拿不准，人工确认语义覆盖。「结构化比对不走 LLM-as-judge」与「提取普遍同义改写」存在冲突，判定方式是否重设计待裁决。
   - 证据（取自数据）：extraction uncertain 6/20 = 30%
+- **OBS-11 B 组重跑（T7.1 conflict_enabled 死开关修复）**：旧 B 组结果产自 conflict_enabled 无消费点时期：配置 false 但裁决实际执行（旧 B 库实有 10 条 superseded + 10 条冲突记录），「无治理」对照失效，旧 C−B=+0.0182（B 53/55、C 54/55）作废。T7.1 接线开关并经行为面探针验证（B superseded=0/active=2，C 阳性对照 superseded=1）后，B 组 55 条于 2026-12-05 全新环境重跑（rubric v3）；新 C−B 以本报告 §③ 为准。A/C 组复用旧结果未重跑；旧结果文件保留于 docs/eval/results/t53-final-results.jsonl，新合并结果见 t53-final-results-v2.jsonl。重跑后 B 仍 53/55 但失分格换血：RC-15、CU-05 转错（CU-05 为冲突用例，朴素并存答错），XR-06、XR-10 转对（旧合并吞事实失分消失，提取/合并非确定性所致）；新 B 库 superseded=0、冲突记录=0，对照有效性经库直读核验。
+  - 证据（取自数据）：CU-05/B = incorrect；XR-10/B = correct
 - **召回对比（T5.4 门禁数据，非 OBS）**：B 组 20/20 = 100.00%；C 组 19/20 = 95.00%；RT-11 失败（目标未进 Top-3）。两组使用同一问句集与语料池，差异出在排序环节（B 组向量排序 / C 组综合分排序）。
 
 ## ⑦ 已知局限
@@ -87,9 +89,11 @@ L-3（必须包含）：空泛通过风险（setup 步骤失败会让「不应�
 
 L-4：召回门禁结果来源：B 组 data/eval-gate/gate_report.json、C 组 data/eval-gate/gate_report.json。最终批次 data/eval-gate-fix/gate_report.json 未包含召回门禁，B、C 组沿用更早批次的数据，之后没有重跑。
 
-L-5：评分 rubric 非完全统一：v2 占 162 格，v3 为 ['RC-02/C', 'RC-16/B', 'RC-16/C']。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。
+L-5：评分 rubric 非完全统一：v2 占 108 格，v3 为 ['CU-01/B', 'CU-02/B', 'CU-03/B', 'CU-04/B', 'CU-05/B', 'CU-06/B', 'CU-07/B', 'CU-08/B', 'CU-09/B', 'CU-10/B', 'CU-11/B', 'CU-12/B', 'FG-01/B', 'FG-02/B', 'FG-03/B', 'FG-04/B', 'FG-05/B', 'FG-06/B', 'FG-07/B', 'FG-08/B', 'FG-09/B', 'FG-10/B', 'FG-11/B', 'FG-12/B', 'RC-01/B', 'RC-02/B', 'RC-02/C', 'RC-03/B', 'RC-04/B', 'RC-05/B', 'RC-06/B', 'RC-07/B', 'RC-08/B', 'RC-09/B', 'RC-10/B', 'RC-11/B', 'RC-12/B', 'RC-13/B', 'RC-14/B', 'RC-15/B', 'RC-16/B', 'RC-16/C', 'XR-01/B', 'XR-02/B', 'XR-03/B', 'XR-04/B', 'XR-05/B', 'XR-06/B', 'XR-07/B', 'XR-08/B', 'XR-09/B', 'XR-10/B', 'XR-11/B', 'XR-12/B', 'XR-13/B', 'XR-14/B', 'XR-15/B']。两版 rubric 的差异未记录在结果文件中，本报告未核实其对差值的影响。
 
 L-6，出处 OBS-8：EX-17 的类型归属仍待裁决（收窄提取条款措辞或调整标注口径），裁决前提取门禁的机器判定带 1 格确定失败。
+
+L-7，出处 OBS-11：165 格矩阵为单次运行（B 组 T7.1 重跑后仍为单次），无重复运行/多 seed/置信区间；55 条样本下 1 格 = 1.82pp，个位数格差与 0 在统计上不可区分。是否补第 2、3 次运行做区间估计待用户裁决。
 
 ## ⑧ 费用汇总
 
@@ -97,9 +101,10 @@ T5.3 的 token 用量（按模型）：
 
 | 数据 | 用途 | 格数 | 回答模型 | 裁决模型 | 回答输入 | 回答输出 | 裁决输入 | 裁决输出 | 合计 |
 |---|---|---|---|---|---|---|---|---|---|
-| `merged_final` | final | 165 | deepseek-chat | qwen-plus | 10016 | 9268 | 90084 | 12787 | 122155 |
+| `merged_final` | final | 165 | deepseek-chat | qwen-plus | 10044 | 9565 | 92220 | 13255 | 125084 |
 | `data/eval-dryrun/results.jsonl` | superseded | 9 | deepseek-chat | qwen-plus | 505 | 1498 | 5024 | 759 | 7786 |
 | `data/eval-limit10/results.jsonl` | superseded | 30 | deepseek-chat | qwen-plus | 1781 | 2010 | 16743 | 2369 | 22903 |
+| `data/eval-results-t71/superseded-b-old.jsonl` | superseded | 55 | deepseek-chat | qwen-plus | 4354 | 556 | 27371 | 3809 | 36090 |
 
 - `final` 行是合并后的终版数据，每格只计一次；`superseded` 行是不参与报告的早期试跑批次，结果已被更新的数据取代，但调用已经发生，所以计入费用。
 - 终版数据中被重判覆盖的调用没有留痕，其用量无法统计，不在上表内。
