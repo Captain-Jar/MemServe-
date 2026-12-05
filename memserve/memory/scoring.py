@@ -12,8 +12,9 @@
 - importance_enabled=False → importance 恒 1.0（effective_importance），综合分 w2 置 0、
   w1/w3 按比例归一到 1（原文 :414）；
 - decay_enabled=False → freshness 恒 1.0（原文 :415）；
-- conflict_enabled / forget_enabled 的语义**不在 M11**：冲突关由 M07 消费（禁用裁决）、
-  遗忘关由 M14 消费（禁用低分归档与保留期清理），本模块不读这两个键（01:181）。
+- conflict_enabled / forget_enabled 的语义**不在 M11**：冲突关由 M07 消费（禁用裁决，
+  T7.1 已接线 router._try_route ①）、遗忘关由 M14 消费（禁用低分归档与保留期清理），
+  本模块不读这两个键（01:181）。
 开关只影响打分/过滤行为，不得影响落库内容（T3.1 任务约束）。
 
 降级综合分（T3.2，G6 已关闭 2026-12-04，公式 B 经用户裁决落档）：

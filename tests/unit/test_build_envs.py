@@ -147,3 +147,90 @@ def test_cli_exit_codes(base, tmp_path, monkeypatch, capsys):
     assert be.main(["--base", str(base), "--out", str(tmp_path / "e1"), "--no-launch"]) == 0
     monkeypatch.setattr(be, "verify_group", lambda g, e: ["伪造不符项"])
     assert be.main(["--base", str(base), "--out", str(tmp_path / "e2"), "--no-launch"]) == 1
+
+
+# ---------- T7.1 行为面校验（AC-020-2 根因修复：配置面 ≠ 行为生效） ----------
+
+
+def _probe(ran=True, valid=True, superseded=0, active=2, reason=""):
+    return {"ran": ran, "valid": valid, "superseded": superseded, "active": active,
+            "reason": reason, "extracted": 2, "failed": 0}
+
+
+def test_verify_behavior_counterexamples():
+    """判定逻辑全分支反例（防「校验恒绿」——本次事故的根因就是恒绿）。"""
+    ok_b, ok_c = _probe(), _probe(superseded=1)
+    assert be.verify_behavior(ok_b, ok_c) == []                      # 正常：B 无裁决、C 有裁决
+    assert be.verify_behavior(_probe(ran=False), ok_c) == []         # 跳过：无结论不计不符
+    assert be.verify_behavior(ok_b, _probe(ran=False)) == []
+    assert any("B 探针" in m for m in
+               be.verify_behavior(_probe(valid=False, reason="提取失败"), ok_c))
+    assert any("C 阳性对照" in m for m in
+               be.verify_behavior(ok_b, _probe(valid=False, reason="提取失败")))
+    # 死开关症状：B 出现 superseded → 必须检出
+    assert any("未生效" in m for m in be.verify_behavior(_probe(superseded=1), ok_c))
+    # 阳性对照失败：C 未裁决 → 探针失去判别力，不得静默判 B 通过
+    assert any("判别力" in m for m in be.verify_behavior(ok_b, _probe(superseded=0)))
+
+
+class _FakeProbeClient:
+    """sdk 公开面替身（add/task_status/list_memories），探针逻辑离线可测。"""
+
+    def __init__(self, *, superseded=0, active=2, statuses=("extracted", "extracted")):
+        self._statuses = list(statuses)
+        self._sup, self._act = superseded, active
+        self.added = []
+
+    def add(self, messages, user_id, agent_id, *, namespace=None, idempotency_key=None):
+        self.added.append((messages[0]["text"], user_id, namespace))
+        return {"task_id": f"T{len(self.added)}", "status": "accepted"}
+
+    def task_status(self, task_id):
+        return {"status": self._statuses[int(task_id[1:]) - 1]}
+
+    def list_memories(self, *, user_id=None, agent_id=None, state=None, **kw):
+        total = self._sup if state == "superseded" else self._act
+        return {"items": [], "pagination": {"page": 1, "page_size": 20, "total": total}}
+
+
+def test_run_behavior_probe_counts_and_validity():
+    fake = _FakeProbeClient()
+    probe = be.run_behavior_probe(fake, namespace="default", user_id="probe-u")
+    assert probe["valid"] is True and probe["superseded"] == 0 and probe["active"] == 2
+    assert [t for t, _, _ in fake.added] == [be.PROBE_OLD_TEXT, be.PROBE_NEW_TEXT]
+    assert all(u == "probe-u" and ns == "default" for _, u, ns in fake.added)
+    # 反例 1：死开关症状（superseded=1）必须被如实计数，不被逻辑吞掉
+    broken = be.run_behavior_probe(_FakeProbeClient(superseded=1, active=1),
+                                   namespace="default", user_id="probe-u")
+    assert broken["valid"] is True and broken["superseded"] == 1
+    assert be.verify_behavior(broken, _probe(superseded=1))
+    # 反例 2：提取失败 → 探针无效（不得空泛通过）
+    failed = be.run_behavior_probe(_FakeProbeClient(statuses=("failed", "extracted"), active=1),
+                                   namespace="default", user_id="probe-u")
+    assert failed["valid"] is False and "failed=1" in failed["reason"]
+    # 反例 3：超时 → 无效
+    timeout = be.run_behavior_probe(_FakeProbeClient(statuses=("running", "running")),
+                                    namespace="default", user_id="probe-u", timeout_s=0)
+    assert timeout["valid"] is False and "未到终态" in timeout["reason"]
+
+
+def test_behavior_probe_skipped_in_mock_launch(base, tmp_path):
+    """mock 离线启动：行为探针显式跳过并留痕，配置面校验不受影响（原 AC-020-2 口径）。"""
+    manifest = be.build_envs(base, tmp_path / "envs", launch=True)
+    assert manifest["ac_020_2"]["pass"] is True
+    for group in ("B", "C"):
+        probe = manifest["groups"][group]["behavior_probe"]
+        assert probe["ran"] is False and "mock" in probe["skipped_reason"]
+
+
+def test_probe_env_toml_isolated_data_dir(base, tmp_path):
+    """探针环境 data_dir 独立于评测库（T7.1 约束：不改 A/C 组评测数据），原 TOML 不被改动。"""
+    out = tmp_path / "envs"
+    paths = be.generate_envs(base, out)
+    before = paths["B"].read_text(encoding="utf-8")
+    probe_toml = be._probe_env_toml(paths["B"], out, "B")
+    cfg = load_config(probe_toml)
+    assert cfg.server.data_dir.endswith("probe_data_b")
+    assert "data_b" != Path(cfg.server.data_dir).name
+    assert paths["B"].read_text(encoding="utf-8") == before
+    assert cfg.internal.conflict_enabled is False  # 组开关定义原样保留

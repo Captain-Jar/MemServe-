@@ -9,6 +9,9 @@
 3. 无任何矛盾且存在 >= merge_threshold（0.85 可配）→ 合并（取相似度最高者，M08）；
 4. 其余 → 新建 active（M07 第三路）。
 
+conflict_enabled=False（00-需求文档.md:416，T7.1 接线）→ 跳过第 2 步矛盾检查，
+矛盾候选照常走合并/新建；合并路径不读该开关（需求只禁裁决，不禁合并）。
+
 并发（AC-025，D2 进程内锁）：per-memory_id 锁串行化对同一记忆的合并/裁决；
 锁内重读最新状态，目标已失效（被并发裁决抢先）→ **重新路由**（重新取 top-N），
 保证并发终态等价于某一串行顺序（AC-025-2）；重试上限后保守新建。
@@ -98,19 +101,22 @@ class Router:
         """一轮路由；None = 锁内重读失效，需重新路由（AC-025-2 串行等价）。"""
         mems = MemoryRepo(self._store)
         top = index.top_n(vec, self._cfg.router.candidate_top_n, *scope)  # active 过滤在原语内
-        # ① 矛盾检查：降序扫描所有 >= conflict_threshold，首个矛盾立即裁决
-        for mid, cos in top:
-            if cos < self._cfg.router.conflict_threshold:
-                break  # 降序，其后更低
-            existing = mems.get_memory(*scope, mid)
-            if existing is None or existing["state"] != "active":
-                continue
-            if self._gateway.judge(candidate, existing):
-                with self._locks.acquire(mid):
-                    if apply_adjudication(self._store, self._clock, index, candidate,
-                                          existing, scope, vec, task["task_id"]):
-                        return "adjudicate"
-                return None  # 并发抢先置 superseded → 重新路由
+        # ① 矛盾检查：降序扫描所有 >= conflict_threshold，首个矛盾立即裁决。
+        # conflict_enabled=False → 整段跳过（T7.1 接线，00-需求文档.md:416：禁用裁决，
+        # 矛盾按新条目写入、不置 superseded）；只跳 ①，② 合并 / ③ 新建不受影响。
+        if self._cfg.internal.conflict_enabled:
+            for mid, cos in top:
+                if cos < self._cfg.router.conflict_threshold:
+                    break  # 降序，其后更低
+                existing = mems.get_memory(*scope, mid)
+                if existing is None or existing["state"] != "active":
+                    continue
+                if self._gateway.judge(candidate, existing):
+                    with self._locks.acquire(mid):
+                        if apply_adjudication(self._store, self._clock, index, candidate,
+                                              existing, scope, vec, task["task_id"]):
+                            return "adjudicate"
+                    return None  # 并发抢先置 superseded → 重新路由
         # ② 无矛盾：最高相似度 >= merge_threshold → 合并
         if top and top[0][1] >= self._cfg.router.merge_threshold:
             mid = top[0][0]
