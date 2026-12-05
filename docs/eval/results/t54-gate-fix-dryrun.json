@@ -1,0 +1,52 @@
+{
+  "dry_run": true,
+  "gates": {
+    "extraction": {
+      "gate": "extraction",
+      "numerator": 0,
+      "denominator": 1,
+      "rate": 0.0,
+      "threshold": 0.7,
+      "pass": false,
+      "uncertain": 1,
+      "uncertain_ratio": 1.0
+    },
+    "contradiction": {
+      "gate": "contradiction",
+      "numerator": 1,
+      "denominator": 1,
+      "rate": 1.0,
+      "threshold": 0.8,
+      "pass": true,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    }
+  },
+  "details": {
+    "extraction": [
+      {
+        "annotation_id": "EX-01",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.9
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 ['花生过敏']，缺失 ['不能碰']（改写拿不准，需人工确认）"
+      }
+    ],
+    "contradiction": [
+      {
+        "annotation_id": "CT-01",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      }
+    ]
+  }
+}

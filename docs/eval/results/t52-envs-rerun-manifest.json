@@ -1,0 +1,90 @@
+{
+  "manifest_version": 1,
+  "groups": {
+    "A": {
+      "definition": {
+        "memory_connection": "off",
+        "mode": "direct_llm",
+        "memserve_instance": false
+      },
+      "memserve_instance": false,
+      "runner": "run_eval.py --group A（T5.3 直连 LLM 分支）",
+      "mismatches": [],
+      "mismatch_count": 0
+    },
+    "B": {
+      "config_path": "data\\eval-envs-rerun\\group_b.toml",
+      "endpoint": "http://127.0.0.1:55213",
+      "verified_running": true,
+      "whoami": {
+        "role": "admin"
+      },
+      "effective": {
+        "importance_enabled": false,
+        "decay_enabled": false,
+        "conflict_enabled": false,
+        "forget_enabled": false,
+        "keyword_channel": false,
+        "degrade": false,
+        "worker_concurrency": 2,
+        "embedding_configured": true
+      },
+      "mismatches": [],
+      "definition": {
+        "internal": {
+          "importance_enabled": false,
+          "decay_enabled": false,
+          "conflict_enabled": false,
+          "forget_enabled": false,
+          "keyword_channel": false,
+          "degrade": false
+        },
+        "extraction": "on",
+        "vector_search": "on"
+      },
+      "mismatch_count": 0
+    },
+    "C": {
+      "config_path": "data\\eval-envs-rerun\\group_c.toml",
+      "endpoint": "http://127.0.0.1:55219",
+      "verified_running": true,
+      "whoami": {
+        "role": "admin"
+      },
+      "effective": {
+        "importance_enabled": true,
+        "decay_enabled": true,
+        "conflict_enabled": true,
+        "forget_enabled": true,
+        "keyword_channel": true,
+        "degrade": false,
+        "worker_concurrency": 2,
+        "embedding_configured": true
+      },
+      "mismatches": [],
+      "definition": {
+        "internal": {
+          "importance_enabled": true,
+          "decay_enabled": true,
+          "conflict_enabled": true,
+          "forget_enabled": true,
+          "keyword_channel": true,
+          "degrade": false
+        },
+        "extraction": "on",
+        "vector_search": "on"
+      },
+      "mismatch_count": 0
+    }
+  },
+  "answering_model": {
+    "base_url": "https://api.deepseek.com/v1",
+    "model": "deepseek-chat",
+    "same_for_all_groups": true
+  },
+  "cases": "docs/eval/cases.jsonl",
+  "ac_020_2": {
+    "total_mismatches": 0,
+    "pass": true
+  }
+}

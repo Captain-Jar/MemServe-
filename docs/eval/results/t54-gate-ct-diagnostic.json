@@ -1,0 +1,98 @@
+{
+  "dry_run": false,
+  "gates": {
+    "contradiction": {
+      "gate": "contradiction",
+      "numerator": 7,
+      "denominator": 10,
+      "rate": 0.7,
+      "threshold": 0.8,
+      "pass": false,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    }
+  },
+  "details": {
+    "contradiction": [
+      {
+        "annotation_id": "CT-01",
+        "verdict": "fail",
+        "old_state": "active",
+        "new_state": "active",
+        "conflict_record": false,
+        "historical_statement": false,
+        "reason": "状态或冲突记录不符期望"
+      },
+      {
+        "annotation_id": "CT-02",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-03",
+        "verdict": "fail",
+        "old_state": "active",
+        "new_state": "active",
+        "conflict_record": false,
+        "historical_statement": false,
+        "reason": "状态或冲突记录不符期望"
+      },
+      {
+        "annotation_id": "CT-04",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-05",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-06",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-07",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-08",
+        "verdict": "fail",
+        "reason": "提取缺失：old=1 new=0"
+      },
+      {
+        "annotation_id": "CT-09",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-10",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      }
+    ]
+  }
+}

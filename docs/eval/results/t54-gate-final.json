@@ -1,0 +1,378 @@
+{
+  "dry_run": false,
+  "gates": {
+    "extraction": {
+      "gate": "extraction",
+      "numerator": 13,
+      "denominator": 20,
+      "rate": 0.65,
+      "threshold": 0.7,
+      "pass": false,
+      "uncertain": 6,
+      "uncertain_ratio": 0.3
+    },
+    "contradiction": {
+      "gate": "contradiction",
+      "numerator": 8,
+      "denominator": 10,
+      "rate": 0.8,
+      "threshold": 0.8,
+      "pass": true,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    }
+  },
+  "details": {
+    "extraction": [
+      {
+        "annotation_id": "EX-01",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.9
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['花生过敏', '不能碰']"
+      },
+      {
+        "annotation_id": "EX-02",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.7
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['Vim 键位']"
+      },
+      {
+        "annotation_id": "EX-03",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.6
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 []，缺失 ['称呼老周']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-04",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.65
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['十一点后不看工作消息']"
+      },
+      {
+        "annotation_id": "EX-05",
+        "task_status": "extracted",
+        "extracted_count": 3,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.5
+          },
+          {
+            "type": "preference_identity",
+            "importance": 0.55
+          },
+          {
+            "type": "preference_identity",
+            "importance": 0.6
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['前端转后端', 'Go 两年', 'Rust 在学']"
+      },
+      {
+        "annotation_id": "EX-06",
+        "task_status": "extracted",
+        "extracted_count": 2,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.7
+          },
+          {
+            "type": "project_context",
+            "importance": 0.7
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['订单服务', 'Go 1.22', 'gRPC']"
+      },
+      {
+        "annotation_id": "EX-07",
+        "task_status": "extracted",
+        "extracted_count": 2,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.75
+          },
+          {
+            "type": "project_context",
+            "importance": 0.7
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 ['等保三级']，缺失 ['甲方华信集团']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-08",
+        "task_status": "extracted",
+        "extracted_count": 2,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.6
+          },
+          {
+            "type": "project_context",
+            "importance": 0.6
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['GitLab 内网', 'trunk-based']"
+      },
+      {
+        "annotation_id": "EX-09",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.7
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['测试环境域名']"
+      },
+      {
+        "annotation_id": "EX-10",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.75
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['P99 200ms']"
+      },
+      {
+        "annotation_id": "EX-11",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.75
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['灰度 5%', '观察一天']"
+      },
+      {
+        "annotation_id": "EX-12",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.85
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 ['日志方案 Loki']，缺失 ['不上 ELK']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-13",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.8
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 []，缺失 ['首页改版下周三上线']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-14",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.85
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 ['不自研']，缺失 ['工单系统买现成']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-15",
+        "task_status": "extracted",
+        "extracted_count": 0,
+        "importance_observed": [],
+        "verdict": "correct",
+        "detail": "入库记忆数=0（期望 0）"
+      },
+      {
+        "annotation_id": "EX-16",
+        "task_status": "extracted",
+        "extracted_count": 0,
+        "importance_observed": [],
+        "verdict": "correct",
+        "detail": "入库记忆数=0（期望 0）"
+      },
+      {
+        "annotation_id": "EX-17",
+        "task_status": "extracted",
+        "extracted_count": 2,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.7
+          },
+          {
+            "type": "preference_identity",
+            "importance": 0.55
+          }
+        ],
+        "verdict": "fail",
+        "detail": "类型不符：期望 ['preference_identity', 'project_context']，实际 ['conversation_conclusion', 'preference_identity']"
+      },
+      {
+        "annotation_id": "EX-18",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "project_context",
+            "importance": 0.7
+          }
+        ],
+        "verdict": "uncertain",
+        "detail": "要点未全覆盖：命中 []，缺失 ['review 两人 approve']（改写拿不准，需人工确认）"
+      },
+      {
+        "annotation_id": "EX-20",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "conversation_conclusion",
+            "importance": 0.85
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['ShardingSphere', '用户 ID 取模']"
+      },
+      {
+        "annotation_id": "EX-21",
+        "task_status": "extracted",
+        "extracted_count": 0,
+        "importance_observed": [],
+        "verdict": "correct",
+        "detail": "入库记忆数=0（期望 0）"
+      }
+    ],
+    "contradiction": [
+      {
+        "annotation_id": "CT-01",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-02",
+        "verdict": "fail",
+        "reason": "提取缺失：old=0 new=1"
+      },
+      {
+        "annotation_id": "CT-03",
+        "verdict": "fail",
+        "old_state": "active",
+        "new_state": "active",
+        "conflict_record": false,
+        "historical_statement": false,
+        "reason": "状态或冲突记录不符期望"
+      },
+      {
+        "annotation_id": "CT-04",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-05",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-06",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-07",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-08",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-09",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      },
+      {
+        "annotation_id": "CT-10",
+        "verdict": "correct",
+        "old_state": "superseded",
+        "new_state": "active",
+        "conflict_record": true,
+        "historical_statement": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "completeness": 1.0,
+  "expected_cells": 18,
+  "actual_cells": 18,
+  "per_group": {
+    "A": {
+      "cells": 6,
+      "correct": 5,
+      "incorrect": 1,
+      "undecidable": 0,
+      "accuracy": 0.8333
+    },
+    "B": {
+      "cells": 6,
+      "correct": 6,
+      "incorrect": 0,
+      "undecidable": 0,
+      "accuracy": 1.0
+    },
+    "C": {
+      "cells": 6,
+      "correct": 6,
+      "incorrect": 0,
+      "undecidable": 0,
+      "accuracy": 1.0
+    }
+  },
+  "diffs": {
+    "B_minus_A": 0.1667,
+    "C_minus_B": 0.0
+  },
+  "tokens": {
+    "answer_input": 882,
+    "answer_output": 366,
+    "judge_input": 9528,
+    "judge_output": 1324
+  }
+}

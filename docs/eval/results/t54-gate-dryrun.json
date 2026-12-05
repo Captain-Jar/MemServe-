@@ -1,0 +1,75 @@
+{
+  "dry_run": true,
+  "gates": {
+    "extraction": {
+      "gate": "extraction",
+      "numerator": 1,
+      "denominator": 1,
+      "rate": 1.0,
+      "threshold": 0.7,
+      "pass": true,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    },
+    "contradiction": {
+      "gate": "contradiction",
+      "numerator": 0,
+      "denominator": 1,
+      "rate": 0.0,
+      "threshold": 0.8,
+      "pass": false,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    },
+    "retrieval_C": {
+      "gate": "retrieval",
+      "numerator": 2,
+      "denominator": 2,
+      "rate": 1.0,
+      "threshold": 0.6,
+      "pass": true,
+      "uncertain": 0,
+      "uncertain_ratio": 0.0
+    }
+  },
+  "details": {
+    "extraction": [
+      {
+        "annotation_id": "EX-01",
+        "task_status": "extracted",
+        "extracted_count": 1,
+        "importance_observed": [
+          {
+            "type": "preference_identity",
+            "importance": 0.95
+          }
+        ],
+        "verdict": "correct",
+        "detail": "要点全覆盖 ['花生过敏', '不能碰']"
+      }
+    ],
+    "contradiction": [
+      {
+        "annotation_id": "CT-01",
+        "verdict": "fail",
+        "old_state": "active",
+        "new_state": "active",
+        "conflict_record": false,
+        "historical_statement": false,
+        "reason": "状态或冲突记录不符期望"
+      }
+    ],
+    "retrieval_C": {
+      "pool_size": 4,
+      "pool_mapped": 4,
+      "pool_flags": [],
+      "hits": [
+        "RT-01",
+        "RT-02"
+      ],
+      "failures": [],
+      "hit_count": 2,
+      "total": 2
+    }
+  }
+}
